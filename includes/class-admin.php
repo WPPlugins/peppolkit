@@ -1,7 +1,7 @@
 <?php
 defined( 'ABSPATH' ) || exit;
 
-/** WooCommerce → PeppolKit: overview, connect, company details, Peppol activation. */
+/** WooCommerce → PeppolKit: overview, connect, company details, plan and Peppol setup. */
 class PeppolKit_Admin {
 	const DASHBOARD_PAGES = array(
 		'open'   => '',
@@ -31,7 +31,6 @@ class PeppolKit_Admin {
 		add_action( 'admin_notices', array( __CLASS__, 'notices' ) );
 		add_action( 'admin_post_peppolkit_connect', array( __CLASS__, 'handle_connect' ) );
 		add_action( 'admin_post_peppolkit_settings', array( __CLASS__, 'handle_settings' ) );
-		add_action( 'admin_post_peppolkit_peppol', array( __CLASS__, 'handle_peppol' ) );
 		add_action( 'admin_post_peppolkit_plan', array( __CLASS__, 'handle_plan' ) );
 		add_action( 'admin_post_peppolkit_dashboard', array( __CLASS__, 'handle_dashboard' ) );
 		add_action( 'admin_post_peppolkit_requeue', array( __CLASS__, 'handle_requeue' ) );
@@ -163,19 +162,6 @@ class PeppolKit_Admin {
 		self::back( array( 'pk_ok' => 'saved' ) );
 	}
 
-	public static function handle_peppol() {
-		self::guard( 'peppolkit_peppol' );
-		$res = PeppolKit_Api::request( 'POST', '/peppol' );
-		if ( is_wp_error( $res ) ) {
-			self::back( array( 'pk_error' => rawurlencode( $res->get_error_message() ) ) );
-		}
-		if ( ! empty( $res['verifyUrl'] ) ) {
-			wp_redirect( $res['verifyUrl'] ); // phpcs:ignore WordPress.Security.SafeRedirect -- identity check at the Peppol access point.
-			exit;
-		}
-		self::back( array( 'pk_ok' => 'peppol_' . sanitize_key( $res['status'] ?? '' ) ) );
-	}
-
 	/**
 	 * Plan names come from the API in Dutch (they are also its keys); show them in the admin language.
 	 *
@@ -262,8 +248,6 @@ class PeppolKit_Admin {
 		$messages = array(
 			'connected'          => __( 'Connected to PeppolKit. Now fill in your company details.', 'peppolkit' ),
 			'saved'              => __( 'Saved. Paid orders now get an invoice automatically.', 'peppolkit' ),
-			'peppol_active'      => __( 'Peppol is active.', 'peppolkit' ),
-			'peppol_unavailable' => __( 'Peppol sending is not available yet.', 'peppolkit' ),
 			'plan'               => __( 'Plan updated. A paid plan becomes active as soon as Mollie confirms the payment.', 'peppolkit' ),
 		);
 		$ok       = sanitize_key( wp_unslash( $_GET['pk_ok'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
@@ -273,7 +257,7 @@ class PeppolKit_Admin {
 	}
 
 	private static function connect_form() {
-		echo '<p>' . esc_html__( 'PeppolKit turns every paid order into an EU-compliant invoice with a Peppol e-invoice. Connect your shop to start (free up to 10 invoices a month).', 'peppolkit' ) . '</p>';
+		echo '<p>' . esc_html__( 'PeppolKit turns every paid order into an EU-compliant invoice with a Peppol e-invoice. Connect your shop to start (free up to 20 invoices a month).', 'peppolkit' ) . '</p>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		wp_nonce_field( 'peppolkit_connect' );
 		echo '<input type="hidden" name="action" value="peppolkit_connect">';
@@ -282,9 +266,64 @@ class PeppolKit_Admin {
 		echo '</form>';
 	}
 
-	/** The free plan sends over Peppol through the merchant's own free Peppyrus account, not through PeppolKit's partner. */
-	private static function sends_via_own_peppyrus( $plan ) {
-		return is_array( $plan ) && 0 === (int) ( $plan['peppolIncluded'] ?? 0 );
+	/**
+	 * True when the seller is established in Belgium (server copy first, then the local copy).
+	 *
+	 * @param array $remote Response of GET /settings.
+	 */
+	private static function seller_is_belgian( $remote ) {
+		$seller  = (array) ( $remote['seller'] ?? array() );
+		$address = (array) ( $seller['address'] ?? array() );
+		$cache   = (array) get_option( 'peppolkit_settings_cache', array() );
+		$country = $address['country'] ?? ( $cache['country'] ?? '' );
+		return 'BE' === strtoupper( (string) $country );
+	}
+
+	/**
+	 * How this shop sends over Peppol:
+	 * - 'partner': Belgian sellers, through PeppolKit's Peppol partner SUPER PDP (connected or still to connect).
+	 *   Every invoice to a business customer goes over Peppol, included in every plan, no cost per send.
+	 * - 'peppyrus': the merchant's own free Peppyrus account (connected, or the advice for Dutch shops).
+	 * - 'quota': PeppolKit's own access point, only for shops already set up there; a monthly number of sends.
+	 *
+	 * @param array $remote Response of GET /settings.
+	 */
+	private static function peppol_mode( $remote ) {
+		$via  = (string) ( $remote['peppolVia'] ?? '' );
+		$plan = (array) ( $remote['plan'] ?? array() );
+		if ( 'superpdp' === $via || ! empty( $plan['peppolEveryInvoice'] ) ) {
+			return 'partner';
+		}
+		if ( 'peppyrus' === $via ) {
+			return 'peppyrus';
+		}
+		if ( 'recommand' === $via && ! empty( $remote['peppolActive'] ) && (int) ( $plan['peppolIncluded'] ?? 0 ) > 0 ) {
+			return 'quota';
+		}
+		return self::seller_is_belgian( $remote ) ? 'partner' : 'peppyrus';
+	}
+
+	/**
+	 * Below the invoice bar: the free plan stops at its limit, paid plans keep invoicing and get an upgrade nudge.
+	 *
+	 * @param array $plan Plan from GET /settings.
+	 * @param int   $used Invoices this month.
+	 */
+	private static function limit_note( $plan, $used ) {
+		$limit = $plan['invoicesPerMonth'] ?? null;
+		if ( null === $limit || (int) $used < (int) $limit ) {
+			return;
+		}
+		if ( 'Gratis' === ( $plan['name'] ?? '' ) ) {
+			$text = sprintf(
+				/* translators: %d: invoices a month on the free plan */
+				__( 'The free plan stops at %d invoices a month. New orders wait until next month or until you choose a paid plan.', 'peppolkit' ),
+				(int) $limit
+			);
+		} else {
+			$text = __( 'You have passed the number of invoices in your plan this month. Invoices are still made; a bigger plan suits your volume better.', 'peppolkit' );
+		}
+		echo '<p>' . esc_html( $text ) . ' <a href="' . esc_url( admin_url( 'admin.php?page=peppolkit-settings' ) ) . '">' . esc_html__( 'Settings and plan', 'peppolkit' ) . '</a></p>';
 	}
 
 	private static function usage_bar( $label, $used, $limit ) {
@@ -353,10 +392,18 @@ class PeppolKit_Admin {
 			echo '<h2>' . esc_html( sprintf( __( 'Usage this month (plan %s)', 'peppolkit' ), self::plan_label( $plan['name'] ) ) ) . '</h2>';
 			if ( $usage ) {
 				self::usage_bar( __( 'Invoices', 'peppolkit' ), $usage['invoicesThisMonth'] ?? 0, array_key_exists( 'invoicesPerMonth', $plan ) ? $plan['invoicesPerMonth'] : null );
-				if ( self::sends_via_own_peppyrus( $plan ) ) {
-					echo '<p><strong>' . esc_html__( 'Peppol', 'peppolkit' ) . '</strong> ' . esc_html__( 'is sent through your own free Peppyrus account and is not counted here.', 'peppolkit' ) . '</p>';
-				} else {
+				self::limit_note( $plan, (int) ( $usage['invoicesThisMonth'] ?? 0 ) );
+				$mode = self::peppol_mode( $remote );
+				if ( 'partner' === $mode ) {
+					echo '<p><strong>' . esc_html__( 'Peppol', 'peppolkit' ) . '</strong> ' . esc_html__( 'included for every invoice to a business, with no cost per send. Consumers get their invoice by e-mail.', 'peppolkit' );
+					if ( ! ( 'superpdp' === ( $remote['peppolVia'] ?? '' ) && ! empty( $remote['peppolActive'] ) ) ) {
+						echo ' <a href="' . esc_url( admin_url( 'admin.php?page=peppolkit-settings' ) ) . '">' . esc_html__( 'Connect Peppol once under Settings.', 'peppolkit' ) . '</a>';
+					}
+					echo '</p>';
+				} elseif ( 'quota' === $mode ) {
 					self::usage_bar( __( 'Peppol sends', 'peppolkit' ), $usage['peppolThisMonth'] ?? 0, (int) ( $plan['peppolIncluded'] ?? 0 ) );
+				} else {
+					echo '<p><strong>' . esc_html__( 'Peppol', 'peppolkit' ) . '</strong> ' . esc_html__( 'is sent through your own free Peppyrus account and is not counted here.', 'peppolkit' ) . '</p>';
 				}
 			} else {
 				echo '<p>' . esc_html__( 'Usage figures are not available yet.', 'peppolkit' ) . '</p>';
@@ -431,15 +478,28 @@ class PeppolKit_Admin {
 		return $merged;
 	}
 
-	private static function plans_section() {
+	/**
+	 * Plans table with prices from GET /billing.
+	 *
+	 * @param string $mode Peppol mode of this shop, see peppol_mode().
+	 */
+	private static function plans_section( $mode ) {
 		$b = PeppolKit_Api::request( 'GET', '/billing' );
 		if ( is_wp_error( $b ) || empty( $b['available'] ) ) {
 			return;
 		}
-		echo '<h2>' . esc_html__( 'Plan', 'peppolkit' ) . '</h2><p>' . esc_html( sprintf( /* translators: %s: plan */ __( 'Current plan: %s', 'peppolkit' ), $b['current'] ) ) . '</p><table class="widefat striped" style="max-width:720px"><tbody>';
+		echo '<h2>' . esc_html__( 'Plan', 'peppolkit' ) . '</h2><p>' . esc_html( sprintf( /* translators: %s: plan */ __( 'Current plan: %s', 'peppolkit' ), self::plan_label( $b['current'] ) ) ) . '</p><table class="widefat striped" style="max-width:720px"><tbody>';
 		foreach ( $b['plans'] as $p ) {
 			echo '<tr><td><strong>' . esc_html( self::plan_label( $p['name'] ) ) . '</strong></td><td>' . esc_html( null === $p['invoicesPerMonth'] ? __( 'Unlimited invoices', 'peppolkit' ) : sprintf( /* translators: %d: invoices */ __( '%d invoices / month', 'peppolkit' ), $p['invoicesPerMonth'] ) ) . '</td>';
-			echo '<td>' . esc_html( (int) $p['peppolIncluded'] > 0 ? sprintf( /* translators: %d: sends */ __( '%d Peppol sends', 'peppolkit' ), $p['peppolIncluded'] ) : __( 'Peppol via your own Peppyrus account', 'peppolkit' ) ) . '</td><td>€ ' . esc_html( number_format_i18n( $p['gross'] / 100, 2 ) ) . ( $p['vat'] ? ' ' . esc_html__( 'incl. VAT', 'peppolkit' ) : '' ) . ' / ' . esc_html__( 'month', 'peppolkit' ) . '</td><td>';
+			if ( ! empty( $p['peppolEveryInvoice'] ) || 'partner' === $mode ) {
+				$peppol = __( 'Peppol included for every invoice to a business', 'peppolkit' );
+			} elseif ( 'quota' === $mode && (int) ( $p['peppolIncluded'] ?? 0 ) > 0 ) {
+				/* translators: %d: Peppol sends a month through PeppolKit's access point */
+				$peppol = sprintf( __( '%d Peppol sends', 'peppolkit' ), (int) $p['peppolIncluded'] );
+			} else {
+				$peppol = __( 'Peppol via your own Peppyrus account', 'peppolkit' );
+			}
+			echo '<td>' . esc_html( $peppol ) . '</td><td>€ ' . esc_html( number_format_i18n( $p['gross'] / 100, 2 ) ) . ( $p['vat'] ? ' ' . esc_html__( 'incl. VAT', 'peppolkit' ) : '' ) . ' / ' . esc_html__( 'month', 'peppolkit' ) . '</td><td>';
 			if ( $p['name'] !== $b['current'] ) {
 				self::button( 'peppolkit_plan', __( 'Choose', 'peppolkit' ), 'button', array( 'plan' => $p['name'] ) );
 			}
@@ -473,8 +533,20 @@ class PeppolKit_Admin {
 			return isset( $cache[ $k ] ) ? (bool) $cache[ $k ] : $default;
 		};
 
+		$mode = self::peppol_mode( is_wp_error( $remote ) ? array() : $remote );
 		if ( ! is_wp_error( $remote ) && ! empty( $remote['plan'] ) ) {
-			if ( self::sends_via_own_peppyrus( $remote['plan'] ) ) {
+			if ( 'partner' === $mode ) {
+				printf(
+					'<p>%s</p>',
+					esc_html(
+						sprintf(
+							/* translators: %s: plan name */
+							__( 'Plan: %s · Peppol included for every invoice to a business.', 'peppolkit' ),
+							self::plan_label( $remote['plan']['name'] )
+						)
+					)
+				);
+			} elseif ( 'peppyrus' === $mode ) {
 				printf(
 					'<p>%s</p>',
 					esc_html(
@@ -500,7 +572,7 @@ class PeppolKit_Admin {
 			}
 		}
 
-		self::plans_section();
+		self::plans_section( $mode );
 		echo '<h2>' . esc_html__( 'Company details', 'peppolkit' ) . '</h2>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		wp_nonce_field( 'peppolkit_settings' );
@@ -541,33 +613,27 @@ class PeppolKit_Admin {
 		self::button( 'peppolkit_dashboard', __( 'Customise invoice design', 'peppolkit' ), 'button', array( 'target' => 'sample' ) );
 
 		echo '<h2>Peppol</h2>';
-		$via_peppyrus = ! is_wp_error( $remote ) && 'peppyrus' === ( $remote['peppolVia'] ?? '' );
-		$active       = ! is_wp_error( $remote ) && ! empty( $remote['peppolActive'] );
-		if ( ! is_wp_error( $remote ) && ! empty( $remote['plan'] ) && self::sends_via_own_peppyrus( $remote['plan'] ) ) {
-			if ( ! ( $via_peppyrus && $active ) ) {
-				echo '<p>' . esc_html__( 'Belgian businesses must receive invoices over Peppol. On the free plan you send them through your own free Peppyrus account: create the account at Peppyrus, then paste its API key in the PeppolKit dashboard. Invoices to consumers never go over Peppol.', 'peppolkit' ) . '</p>';
-			}
-			if ( $via_peppyrus && $active ) {
-				echo '<p><strong>' . esc_html( sprintf( /* translators: %s: Peppol participant ID */ __( 'Connected: sending over Peppol through your Peppyrus account (%s).', 'peppolkit' ), $remote['peppyrusParticipant'] ?? '' ) ) . '</strong></p>';
+		$ok      = ! is_wp_error( $remote );
+		$via     = $ok ? (string) ( $remote['peppolVia'] ?? '' ) : '';
+		$active  = $ok && ! empty( $remote['peppolActive'] );
+		$belgian = 'superpdp' === $via || self::seller_is_belgian( $ok ? $remote : array() );
+		if ( 'peppyrus' === $via && $active ) {
+			echo '<p><strong>' . esc_html( sprintf( /* translators: %s: Peppol participant ID */ __( 'Connected: sending over Peppol through your Peppyrus account (%s).', 'peppolkit' ), $remote['peppyrusParticipant'] ?? '' ) ) . '</strong></p>';
+		} elseif ( $belgian ) {
+			if ( 'superpdp' === $via && $active ) {
+				echo '<p><strong>' . esc_html__( 'Connected: every invoice to a business customer goes over Peppol through our Peppol partner SUPER PDP, included in your plan.', 'peppolkit' ) . '</strong></p>';
 			} else {
-				echo '<p>';
-				self::button( 'peppolkit_dashboard', __( 'Connect Peppyrus in the dashboard', 'peppolkit' ), 'button button-primary', array( 'target' => 'peppol' ) );
-				echo ' <a class="button" href="' . esc_url( 'https://peppolkit.com/peppyrus-account-maken/' ) . '" target="_blank" rel="noopener">' . esc_html__( 'Step-by-step guide', 'peppolkit' ) . '</a></p>';
+				echo '<p>' . esc_html__( 'Belgian businesses must receive invoices over Peppol. Every invoice to a business customer goes over Peppol automatically through our Peppol partner SUPER PDP, included in every plan, with no cost per send. Consumers get their invoice by e-mail.', 'peppolkit' ) . '</p>';
+				echo '<p>' . esc_html__( 'Connect Peppol once in the PeppolKit dashboard. You confirm your company\'s identity one time; it takes about 5 minutes.', 'peppolkit' ) . '</p><p>';
+				self::button( 'peppolkit_dashboard', __( 'Connect Peppol in the dashboard', 'peppolkit' ), 'button button-primary', array( 'target' => 'peppol' ) );
+				echo '</p>';
 			}
+		} elseif ( 'recommand' === $via && $active ) {
+			echo '<p><strong>' . esc_html__( 'Connected: sending over Peppol through PeppolKit\'s access point.', 'peppolkit' ) . '</strong></p>';
 		} else {
-			echo '<p>' . esc_html__( 'Belgian businesses must receive invoices over Peppol. Activate once; an authorised person confirms your company\'s identity at our Peppol partner.', 'peppolkit' ) . '</p>';
-			if ( $via_peppyrus && $active ) {
-				echo '<p><strong>' . esc_html( sprintf( /* translators: %s: Peppol participant ID */ __( 'Connected: sending over Peppol through your Peppyrus account (%s).', 'peppolkit' ), $remote['peppyrusParticipant'] ?? '' ) ) . '</strong></p>';
-			} else {
-				if ( $active ) {
-					echo '<p><strong>' . esc_html__( 'Peppol registration started.', 'peppolkit' ) . '</strong></p>';
-				}
-				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-				wp_nonce_field( 'peppolkit_peppol' );
-				echo '<input type="hidden" name="action" value="peppolkit_peppol">';
-				submit_button( __( 'Activate Peppol / confirm identity', 'peppolkit' ), 'secondary' );
-				echo '</form>';
-			}
+			echo '<p>' . esc_html__( 'Dutch shops have no Peppol obligation. To reach Belgian business customers, send over Peppol through your own free Peppyrus account: create the account at Peppyrus, then paste its API key in the PeppolKit dashboard. Invoices to consumers never go over Peppol.', 'peppolkit' ) . '</p><p>';
+			self::button( 'peppolkit_dashboard', __( 'Connect Peppyrus in the dashboard', 'peppolkit' ), 'button button-primary', array( 'target' => 'peppol' ) );
+			echo ' <a class="button" href="' . esc_url( 'https://peppolkit.com/peppyrus-account-maken/' ) . '" target="_blank" rel="noopener">' . esc_html__( 'Step-by-step guide', 'peppolkit' ) . '</a></p>';
 		}
 
 		echo '<h2>' . esc_html__( 'Disconnect', 'peppolkit' ) . '</h2><p>' . esc_html__( 'Removes the API key from this shop. New orders no longer get an invoice; existing invoices stay in your PeppolKit account.', 'peppolkit' ) . '</p>';

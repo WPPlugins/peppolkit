@@ -4,14 +4,14 @@ Tags: peppol, e-invoicing, invoice, woocommerce, belgium
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.2.0
 License: GPLv2 or later
 
-Every paid order becomes a VAT-correct EU invoice with a Peppol e-invoice. Free up to 10 invoices a month. Belgian B2B ready. NL, FR, EN.
+Every paid order becomes a VAT-correct EU invoice with a Peppol e-invoice. Free up to 20 invoices a month. Belgian B2B ready. NL, FR, EN.
 
 == Description ==
 
-**PeppolKit turns every paid WooCommerce order into a correct invoice, and sends it over Peppol when your customer is a Belgian business.** Free for up to 10 invoices a month, no credit card. Sending over Peppol is free too, through your own free Peppyrus account.
+**PeppolKit turns every paid WooCommerce order into a correct invoice, and sends it over Peppol when your customer is a Belgian business.** Free for up to 20 invoices a month, no credit card. For Belgian shops, every invoice to a business customer goes over Peppol automatically, included in every plan. Consumers get their invoice by e-mail.
 
 Since 1 January 2026 Belgian businesses must send and receive B2B invoices as structured e-invoices over the Peppol network. A PDF is no longer enough for a Belgian business customer. PeppolKit does this for you, for shops established in the Netherlands or Belgium: you install the plugin, connect your shop and fill in your company details once. From then on every paid order gets its invoice automatically.
 
@@ -27,15 +27,16 @@ Since 1 January 2026 Belgian businesses must send and receive B2B invoices as st
 * Overview screen: setup checklist, usage this month, the latest invoices with Peppol and e-mail status
 * Resend the invoice e-mail or (re)send over Peppol straight from the order
 * One click to the PeppolKit dashboard: all invoices, monthly export for your accountant, sample invoice, logo and brand colour
-* Orders that wait for an invoice (plan limit, missing company details) are kept and created later with one click
+* Orders that wait for an invoice (free-plan limit, missing company details) are kept and created later with one click
 * Create invoices for paid orders of the last 60 days
 
 = What you need =
 
 PeppolKit is a service: the plugin sends paid orders to PeppolKit, which creates, checks, stores and delivers the invoices. Connecting your shop creates a free PeppolKit account from within WordPress, no separate sign-up.
 
-* **Free plan:** 10 invoices a month, with VAT rules, credit notes, PDF and UBL file. Peppol sending runs through your own free Peppyrus account (a Belgian Peppol access point), which you connect in the PeppolKit dashboard. Peppyrus decides its own terms, so check them before you rely on them.
-* **Paid plans** start at €9 a month and include Peppol sends through PeppolKit itself. They are billed by PeppolKit, not through WordPress.
+* **Plans:** Free (20 invoices a month), Starter €9 (100), Growth €19 (500) and Pro €49 (unlimited), each with VAT rules, credit notes, PDF and UBL file. Paid plans are billed by PeppolKit, not through WordPress.
+* **Peppol for Belgian shops:** every invoice to a business customer goes over Peppol automatically, included in every plan. Consumers get their invoice by e-mail. No cost per send and no separate Peppol subscription. We send through our recognised Peppol partner SUPER PDP; when you connect, you confirm your company's identity once (about 5 minutes: company number, a consent tick and a photo of your passport or ID card).
+* **Dutch shops** have no Peppol obligation. To reach Belgian business customers, connect your own free Peppyrus account (a Belgian Peppol access point, up to 100 sends a month). Peppyrus decides its own terms, so check them before you rely on them.
 
 PeppolKit only sends Peppol invoices. It does not receive them; for incoming invoices keep using your bookkeeping package or access point.
 
@@ -44,7 +45,7 @@ PeppolKit only sends Peppol invoices. It does not receive them; for incoming inv
 1. Install and activate the plugin (WooCommerce 8.0 or newer is required).
 2. Go to PeppolKit > Overview, check your e-mail address and click "Connect to PeppolKit".
 3. Fill in your company details under PeppolKit > Settings: name, address, VAT number and Chamber of Commerce or enterprise number. Choose your options and save.
-4. Optional, to send invoices to business customers over Peppol: on the free plan create a free account at Peppyrus (customer.peppyrus.be) and paste its API key in the PeppolKit dashboard (Settings > Peppol); on a paid plan click "Activate Peppol" under PeppolKit > Settings.
+4. To send invoices to business customers over Peppol, open the PeppolKit dashboard (Settings > Peppol). Belgian shops click "Connect SUPER PDP" and confirm their company's identity once. Dutch shops connect their own free Peppyrus account (customer.peppyrus.be) and paste its API key there.
 
 From then on every paid order gets an invoice automatically. A test order is a real invoice: it gets a number from the running series and counts towards your monthly invoices.
 
@@ -56,8 +57,8 @@ From then on every paid order gets an invoice automatically. A test order is a r
 4. Invoices in your own style: six designs, your logo and brand colour, in Dutch, French or English (three of the designs shown).
 5. Customers download their invoice on the thank-you page, in their order e-mails and in their account.
 6. Settings: company details, VAT setup and sending options.
-7. Peppol on the free plan: connect your own free Peppyrus account from the PeppolKit settings.
-8. Connected: invoices to business customers go over Peppol through your own Peppyrus account.
+7. Peppol for Belgian shops: every invoice to a business customer goes over Peppol through our Peppol partner SUPER PDP, included in every plan. Connect once from the PeppolKit dashboard.
+8. Connected: invoices to business customers go over Peppol, with no cost per send.
 
 == Frequently Asked Questions ==
 
@@ -71,11 +72,15 @@ As soon as an order reaches the status processing or completed. The invoice is c
 
 = Is it really free? =
 
-The free plan covers 10 invoices a month, with VAT rules, credit notes, PDF and UBL file, and needs no credit card. Peppol sending on the free plan runs through your own free Peppyrus account. Paid plans start at €9 a month; see peppolkit.com/peppol-kosten for the current plans.
+The free plan covers 20 invoices a month, with VAT rules, credit notes, PDF and UBL file, and needs no credit card. For Belgian shops, Peppol is included for every invoice to a business customer, on the free plan too. Paid plans start at €9 a month; see peppolkit.com/peppol-kosten for the current plans.
 
 = Do I need Peppol? =
 
-Belgian businesses must send and receive B2B invoices over Peppol since 1 January 2026. If you sell to Belgian business customers from a shop in the Netherlands or Belgium, you need a Peppol connection. On the free plan, connect your own free Peppyrus account in the PeppolKit dashboard; on a paid plan, click "Activate Peppol" under PeppolKit > Settings. Invoices to consumers never go over Peppol.
+Belgian businesses must send and receive B2B invoices over Peppol since 1 January 2026. If you sell to Belgian business customers from a shop in the Netherlands or Belgium, you need a Peppol connection. Belgian shops connect Peppol once in the PeppolKit dashboard; it is included in every plan. Dutch shops connect their own free Peppyrus account in the PeppolKit dashboard. Invoices to consumers never go over Peppol; consumers get their invoice by e-mail.
+
+= Who sends the Peppol invoices? =
+
+For Belgian shops, PeppolKit sends through its recognised Peppol partner SUPER PDP. When you connect, you confirm your company's identity once: company number, a consent tick and a photo of your passport or ID card. It takes about 5 minutes. You pay nothing extra per invoice.
 
 = What if my customer is not on Peppol? =
 
@@ -91,7 +96,7 @@ The plugin adds an optional VAT number field to the checkout. PeppolKit checks t
 
 = What happens when I reach my monthly invoice limit? =
 
-The order is marked as waiting. PeppolKit shows a notice with the number of waiting orders and a button to create their invoices once you have upgraded your plan or filled in your company details.
+On the free plan (20 invoices a month) new orders are marked as waiting. PeppolKit shows a notice with the number of waiting orders and a button to create their invoices once you have chosen a paid plan; otherwise they are created next month. Paid plans never stop: invoices keep being made past the number in your plan, and the overview suggests a bigger plan. Orders also wait when your company details are missing.
 
 = I already had orders before installing PeppolKit. =
 
@@ -134,6 +139,12 @@ Kadeworks EU Invoices is made by Kadeworks, a Dutch software company (KvK 422142
 This plugin sends order data (customer name, address, e-mail, VAT number, order lines and amounts) to the PeppolKit service at https://app.peppolkit.com to create, store and deliver invoices. Privacy policy: https://peppolkit.com/privacy · Terms: https://peppolkit.com/voorwaarden
 
 == Changelog ==
+
+= 0.2.0 =
+* New pricing: Free up to 20 invoices a month, Starter €9 (100), Growth €19 (500), Pro €49 (unlimited). Paid plans keep invoicing past their number, with a suggestion to upgrade.
+* Belgian shops: Peppol is included for every invoice to a business customer, in every plan, with no cost per send. Connect it once in the PeppolKit dashboard (one-off identity check of about 5 minutes); the settings show when it is connected.
+* Dutch shops: Peppol through your own free Peppyrus account.
+* Overview and settings no longer show Peppol quotas or extra sends that no longer apply; the old "Activate Peppol" button is gone.
 
 = 0.1.0 =
 * First version: invoices and credit notes for paid and refunded orders, VIES-checked reverse charge, Peppol sending.
