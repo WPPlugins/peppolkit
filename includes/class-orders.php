@@ -12,9 +12,12 @@ class PeppolKit_Orders {
 	private static $shown = false;
 
 	public static function init() {
-		// Paid = processing or completed. Queued so checkout is never slowed down.
-		add_action( 'woocommerce_order_status_processing', array( __CLASS__, 'queue_order' ) );
-		add_action( 'woocommerce_order_status_completed', array( __CLASS__, 'queue_order' ) );
+		// Paid = the statuses the merchant ticked (default processing and completed), custom statuses included.
+		// woocommerce_order_status_{status} also fires for an order created straight in that status.
+		// Queued so checkout is never slowed down.
+		foreach ( PeppolKit_Compat::paid_statuses() as $status ) {
+			add_action( 'woocommerce_order_status_' . $status, array( __CLASS__, 'queue_order' ) );
+		}
 		add_action( 'woocommerce_order_refunded', array( __CLASS__, 'queue_refund' ), 10, 2 );
 		add_action( 'peppolkit_send_order', array( __CLASS__, 'send_order' ) );
 		add_action( 'peppolkit_send_refund', array( __CLASS__, 'send_refund' ), 10, 2 );
@@ -33,7 +36,10 @@ class PeppolKit_Orders {
 		add_action( 'admin_post_peppolkit_send_peppol', array( __CLASS__, 'handle_send_peppol' ) );
 	}
 
-	/** Optional VAT number at checkout, for reverse charge and Peppol. */
+	/**
+	 * Optional VAT number at checkout, for reverse charge and Peppol. Hidden in a checkout where a VAT number
+	 * plugin already has its own field (PeppolKit_Compat), unless the merchant wants it shown anyway.
+	 */
 	private static function register_vat_field() {
 		// Translated lazily: this runs on plugins_loaded, before translations may load.
 		$label = function () {
@@ -43,7 +49,7 @@ class PeppolKit_Orders {
 		add_action(
 			'woocommerce_init',
 			function () use ( $label ) {
-				if ( function_exists( 'woocommerce_register_additional_checkout_field' ) ) {
+				if ( function_exists( 'woocommerce_register_additional_checkout_field' ) && PeppolKit_Compat::show_own_field( 'block' ) ) {
 					woocommerce_register_additional_checkout_field(
 						array(
 							'id'       => 'peppolkit/vat-number',
@@ -59,6 +65,9 @@ class PeppolKit_Orders {
 		add_filter(
 			'woocommerce_billing_fields',
 			function ( $fields ) use ( $label ) {
+				if ( ! PeppolKit_Compat::show_own_field( 'classic' ) ) {
+					return $fields;
+				}
 				$fields['billing_vat_number'] = array(
 					'label'    => $label(),
 					'required' => false,
@@ -119,13 +128,26 @@ class PeppolKit_Orders {
 		WC()->customer->set_is_vat_exempt( $exempt );
 	}
 
+	/**
+	 * PeppolKit only sets the VAT exemption with its own field, and never where another plugin's VAT field
+	 * already decides it: two plugins switching the exemption would undo each other.
+	 *
+	 * @param string $checkout "classic" or "block".
+	 */
+	private static function own_exemption( $checkout ) {
+		return PeppolKit_Compat::show_own_field( $checkout ) && PeppolKit_Compat::own_exemption( $checkout );
+	}
+
 	public static function apply_vat_exemption_from_review( $posted ) {
+		if ( ! self::own_exemption( 'classic' ) ) {
+			return;
+		}
 		parse_str( (string) $posted, $data );
 		self::set_exemption( $data['billing_vat_number'] ?? '', strtoupper( $data['billing_country'] ?? '' ) );
 	}
 
 	public static function apply_vat_exemption_from_store_api( $customer ) {
-		if ( ! class_exists( '\\Automattic\\WooCommerce\\Blocks\\Package' ) ) {
+		if ( ! class_exists( '\\Automattic\\WooCommerce\\Blocks\\Package' ) || ! self::own_exemption( 'block' ) ) {
 			return;
 		}
 		$fields = \Automattic\WooCommerce\Blocks\Package::container()->get( \Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields::class );
@@ -134,12 +156,15 @@ class PeppolKit_Orders {
 	}
 
 	public static function apply_vat_exemption_from_post() {
+		if ( ! self::own_exemption( 'classic' ) ) {
+			return;
+		}
 		// phpcs:ignore WordPress.Security.NonceVerification -- WooCommerce verifies the checkout nonce.
 		self::set_exemption( sanitize_text_field( wp_unslash( $_POST['billing_vat_number'] ?? '' ) ), strtoupper( sanitize_text_field( wp_unslash( $_POST['billing_country'] ?? '' ) ) ) );
 	}
 
 	public static function store_vat_number( $order, $data ) {
-		if ( ! empty( $data['billing_vat_number'] ) ) {
+		if ( ! empty( $data['billing_vat_number'] ) && PeppolKit_Compat::show_own_field( 'classic' ) ) {
 			$order->update_meta_data( PeppolKit_Mapper::VAT_META, strtoupper( preg_replace( '/[\s.\-]/', '', $data['billing_vat_number'] ) ) );
 		}
 	}
@@ -149,10 +174,19 @@ class PeppolKit_Orders {
 		if ( ! $order || $order->get_meta( self::META_INVOICE ) || ! PeppolKit_Api::connected() ) {
 			return;
 		}
+		// One job per order, also when it passes through two paid statuses in one go (processing, then a custom one).
+		if ( as_has_scheduled_action( 'peppolkit_send_order', array( (int) $order_id ), 'peppolkit' ) ) {
+			return;
+		}
 		as_enqueue_async_action( 'peppolkit_send_order', array( (int) $order_id ), 'peppolkit' );
 	}
 
 	public static function queue_refund( $order_id, $refund_id ) {
+		// The refund e-mail may have made the credit note already (PeppolKit_Mail); WooCommerce sends it first.
+		$refund = wc_get_order( $refund_id );
+		if ( $refund && $refund->get_meta( self::META_REFUND ) ) {
+			return;
+		}
 		if ( PeppolKit_Api::connected() ) {
 			as_enqueue_async_action( 'peppolkit_send_refund', array( (int) $order_id, (int) $refund_id ), 'peppolkit' );
 		}
@@ -170,17 +204,68 @@ class PeppolKit_Orders {
 			self::handle_failure( $res, $order, 'peppolkit_send_order', array( (int) $order_id ) );
 			return;
 		}
-		if ( ! empty( $res['invoice'] ) ) {
-			$order->delete_meta_data( self::META_PENDING );
-			$order->update_meta_data( self::META_INVOICE, $res['invoice'] );
-			delete_transient( 'peppolkit_docs_' . $order->get_id() );
-			/* translators: %s: invoice number */
-			$order->add_order_note( sprintf( __( 'PeppolKit: invoice %s created.', 'peppolkit' ), $res['invoice']['number'] ) );
-			foreach ( (array) ( $res['warnings'] ?? array() ) as $w ) {
-				$order->add_order_note( 'PeppolKit: ' . $w );
-			}
-			$order->save();
+		self::store_invoice( $order, $res );
+	}
+
+	/**
+	 * Sends the order right away with a short timeout, for the shop's own e-mail that carries the invoice
+	 * (see PeppolKit_Mail). On success the queued job finds the invoice and does nothing; on failure that
+	 * job still runs and handles the error as usual (order note, waiting, retry).
+	 *
+	 * @param WC_Order $order   Order being e-mailed.
+	 * @param int      $timeout Seconds.
+	 * @return array|WP_Error The stored invoice.
+	 */
+	public static function send_order_now( $order, $timeout ) {
+		$res = PeppolKit_Api::request( 'POST', '/orders', PeppolKit_Mapper::order( $order ), true, $timeout );
+		if ( is_wp_error( $res ) ) {
+			return $res;
 		}
+		if ( ! self::store_invoice( $order, $res ) ) {
+			return new WP_Error( 'peppolkit_no_invoice', 'PeppolKit returned no invoice.' );
+		}
+		if ( function_exists( 'as_unschedule_action' ) ) {
+			as_unschedule_action( 'peppolkit_send_order', array( (int) $order->get_id() ), 'peppolkit' );
+		}
+		return $order->get_meta( self::META_INVOICE );
+	}
+
+	/** Stores the invoice of a POST /orders response on the order; false when there is none. */
+	private static function store_invoice( $order, $res ) {
+		if ( empty( $res['invoice'] ) || ! is_array( $res['invoice'] ) ) {
+			return false;
+		}
+		$order->delete_meta_data( self::META_PENDING );
+		$order->update_meta_data( self::META_INVOICE, $res['invoice'] );
+		// The links in the response are freshly signed: the e-mail being built needs no extra API call for them.
+		set_transient( 'peppolkit_docs_' . $order->get_id(), array_merge( array( $res['invoice'] ), array_filter( (array) $order->get_meta( self::META_CREDIT ), 'is_array' ) ), DAY_IN_SECONDS );
+		/* translators: %s: invoice number */
+		$order->add_order_note( sprintf( __( 'PeppolKit: invoice %s created.', 'peppolkit' ), $res['invoice']['number'] ) );
+		list( $vat, $source ) = PeppolKit_Compat::vat_number( $order );
+		if ( '' !== $vat ) {
+			$order->update_meta_data( PeppolKit_Compat::META_VAT_SOURCE, $source );
+			/* translators: 1: VAT number, 2: plugin name, for example "EU VAT Assistant (Aelia)" or "PeppolKit" */
+			$order->add_order_note( sprintf( __( 'PeppolKit: customer VAT number %1$s, from %2$s.', 'peppolkit' ), $vat, PeppolKit_Compat::vat_source_name( $source ) ) );
+		}
+		foreach ( (array) ( $res['warnings'] ?? array() ) as $w ) {
+			$order->add_order_note( 'PeppolKit: ' . $w );
+		}
+		$order->save();
+		return true;
+	}
+
+	/** POST /refunds for one refund of the order. */
+	private static function post_refund( $order, $refund, $timeout = 45 ) {
+		return PeppolKit_Api::request(
+			'POST',
+			'/refunds',
+			array(
+				'refund'     => PeppolKit_Mapper::refund( $refund ),
+				'orderTotal' => (float) $order->get_total(),
+			),
+			true,
+			$timeout
+		);
 	}
 
 	public static function send_refund( $order_id, $refund_id ) {
@@ -189,32 +274,54 @@ class PeppolKit_Orders {
 		if ( ! $order || ! $refund || $refund->get_meta( self::META_REFUND ) ) {
 			return;
 		}
-		$res = PeppolKit_Api::request(
-			'POST',
-			'/refunds',
-			array(
-				'refund'     => PeppolKit_Mapper::refund( $refund ),
-				'orderTotal' => (float) $order->get_total(),
-			)
-		);
+		$res = self::post_refund( $order, $refund );
 		if ( is_wp_error( $res ) ) {
 			/* translators: %s: error message */
 			$order->add_order_note( sprintf( __( 'PeppolKit: credit note not created – %s', 'peppolkit' ), $res->get_error_message() ) );
 			self::handle_failure( $res, $refund, 'peppolkit_send_refund', array( (int) $order_id, (int) $refund_id ) );
 			return;
 		}
-		if ( ! empty( $res['creditNote'] ) ) {
-			$refund->delete_meta_data( self::META_PENDING );
-			$refund->update_meta_data( self::META_REFUND, $res['creditNote']['number'] );
-			$refund->save();
-			delete_transient( 'peppolkit_docs_' . $order->get_id() );
-			$notes   = array_filter( (array) $order->get_meta( self::META_CREDIT ), 'is_array' );
-			$notes[] = $res['creditNote'];
-			$order->update_meta_data( self::META_CREDIT, $notes );
-			/* translators: %s: credit note number */
-			$order->add_order_note( sprintf( __( 'PeppolKit: credit note %s created.', 'peppolkit' ), $res['creditNote']['number'] ) );
-			$order->save();
+		self::store_credit_note( $order, $refund, $res );
+	}
+
+	/**
+	 * Sends the refund right away with a short timeout, for the refund e-mail that carries the credit note.
+	 *
+	 * @param WC_Order        $order   Refunded order.
+	 * @param WC_Order_Refund $refund  The refund.
+	 * @param int             $timeout Seconds.
+	 * @return string|WP_Error The credit note number.
+	 */
+	public static function send_refund_now( $order, $refund, $timeout ) {
+		$res = self::post_refund( $order, $refund, $timeout );
+		if ( is_wp_error( $res ) ) {
+			return $res;
 		}
+		if ( ! self::store_credit_note( $order, $refund, $res ) ) {
+			return new WP_Error( 'peppolkit_no_credit_note', 'PeppolKit returned no credit note.' );
+		}
+		if ( function_exists( 'as_unschedule_action' ) ) {
+			as_unschedule_action( 'peppolkit_send_refund', array( (int) $order->get_id(), (int) $refund->get_id() ), 'peppolkit' );
+		}
+		return (string) $refund->get_meta( self::META_REFUND );
+	}
+
+	/** Stores the credit note of a POST /refunds response; false when there is none. */
+	private static function store_credit_note( $order, $refund, $res ) {
+		if ( empty( $res['creditNote'] ) || ! is_array( $res['creditNote'] ) ) {
+			return false;
+		}
+		$refund->delete_meta_data( self::META_PENDING );
+		$refund->update_meta_data( self::META_REFUND, $res['creditNote']['number'] );
+		$refund->save();
+		delete_transient( 'peppolkit_docs_' . $order->get_id() );
+		$notes   = array_filter( (array) $order->get_meta( self::META_CREDIT ), 'is_array' );
+		$notes[] = $res['creditNote'];
+		$order->update_meta_data( self::META_CREDIT, $notes );
+		/* translators: %s: credit note number */
+		$order->add_order_note( sprintf( __( 'PeppolKit: credit note %s created.', 'peppolkit' ), $res['creditNote']['number'] ) );
+		$order->save();
+		return true;
 	}
 
 	public static function meta_box() {
@@ -288,7 +395,12 @@ class PeppolKit_Orders {
 		$ids = wc_get_orders(
 			array(
 				'type'         => 'shop_order',
-				'status'       => array( 'wc-processing', 'wc-completed' ),
+				'status'       => array_map(
+					function ( $s ) {
+						return 'wc-' . $s;
+					},
+					PeppolKit_Compat::paid_statuses()
+				),
 				'date_created' => '>' . ( time() - $days * DAY_IN_SECONDS ),
 				'limit'        => $max,
 				'return'       => 'ids',
@@ -434,7 +546,7 @@ class PeppolKit_Orders {
 	/** Thank-you page: invoice link, or a note that it follows shortly. */
 	public static function thankyou( $order_id ) {
 		$order = wc_get_order( $order_id );
-		if ( ! $order || ! PeppolKit_Api::connected() || ! $order->is_paid() ) {
+		if ( ! $order || ! PeppolKit_Api::connected() || ! PeppolKit_Compat::is_paid( $order ) ) {
 			return;
 		}
 		if ( $order->get_meta( self::META_INVOICE ) ) {
@@ -449,9 +561,9 @@ class PeppolKit_Orders {
 		) . '</p>';
 	}
 
-	/** Invoice link in the customer's processing / completed e-mails. */
+	/** Invoice link in the customer's processing / completed e-mails (and a custom paid status's e-mail). */
 	public static function email_links( $order, $sent_to_admin, $plain_text, $email = null ) {
-		if ( $sent_to_admin || ! $email || ! in_array( $email->id, array( 'customer_processing_order', 'customer_completed_order' ), true ) ) {
+		if ( $sent_to_admin || ! $email || 'order' !== PeppolKit_Mail::group( $email ) ) {
 			return;
 		}
 		$docs = array_filter(

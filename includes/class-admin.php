@@ -9,6 +9,7 @@ class PeppolKit_Admin {
 		'sample' => 'settings',
 		'peppol' => 'settings?tab=peppol',
 		'france' => 'settings?tab=france',
+		'mail'   => 'settings?tab=invoices',
 	);
 
 	/** Countries whose small-business scheme PeppolKit knows (invoices without VAT, with the scheme's mention). */
@@ -280,6 +281,7 @@ class PeppolKit_Admin {
 		PeppolKit_Api::request( 'POST', '/disconnect' );
 		delete_option( PeppolKit_Api::OPTION_KEY );
 		delete_option( 'peppolkit_settings_cache' );
+		delete_option( PeppolKit_Mail::OPTION );
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
 			as_unschedule_all_actions( '', array(), 'peppolkit' );
 		}
@@ -295,7 +297,11 @@ class PeppolKit_Admin {
 			'connected'          => __( 'Connected to PeppolKit. Now fill in your company details.', 'peppolkit' ),
 			'saved'              => __( 'Saved. Paid orders now get an invoice automatically.', 'peppolkit' ),
 			'plan'               => __( 'Plan updated. A paid plan becomes active as soon as Mollie confirms the payment.', 'peppolkit' ),
+			'compat'             => __( 'Saved.', 'peppolkit' ),
 		);
+		if ( 'compat_none' === sanitize_key( wp_unslash( $_GET['pk_ok'] ?? '' ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification -- display only.
+			echo '<div class="notice notice-error"><p>' . esc_html__( 'Tick at least one order status that means paid. The previous choice was kept.', 'peppolkit' ) . '</p></div>';
+		}
 		$ok       = sanitize_key( wp_unslash( $_GET['pk_ok'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		if ( isset( $messages[ $ok ] ) ) {
 			echo '<div class="notice notice-success"><p>' . esc_html( $messages[ $ok ] ) . '</p></div>';
@@ -421,6 +427,7 @@ class PeppolKit_Admin {
 			return;
 		}
 		$remote   = PeppolKit_Api::request( 'GET', '/settings' );
+		PeppolKit_Mail::remember( $remote );
 		$remote   = is_wp_error( $remote ) ? array() : $remote;
 		$list     = PeppolKit_Api::request( 'GET', '/invoices' );
 		$invoices = is_wp_error( $list ) ? array() : array_slice( (array) ( $list['invoices'] ?? array() ), 0, 10 );
@@ -599,6 +606,34 @@ class PeppolKit_Admin {
 		}
 	}
 
+	/**
+	 * Who e-mails the invoice to the customer: PeppolKit, or WooCommerce's own e-mails with the PDF attached.
+	 * Changed in the PeppolKit dashboard; shown once PeppolKit reports the choice.
+	 *
+	 * @param bool $email_customers The "E-mail the invoice to the customer" switch.
+	 * @param bool $german          Seller in Germany (no Peppol).
+	 */
+	private static function mail_section( $email_customers, $german ) {
+		$state = PeppolKit_Mail::state();
+		if ( ! $state['known'] ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Invoice e-mail to the customer', 'peppolkit' ) . '</h2>';
+		if ( ! $email_customers ) {
+			echo '<p>' . esc_html__( 'Invoices are not e-mailed to customers: the setting "E-mail the invoice to the customer" above is off.', 'peppolkit' ) . '</p>';
+		} elseif ( 'shop' === $state['via'] ) {
+			echo '<p><strong>' . esc_html__( 'Attached to WooCommerce\'s own e-mails.', 'peppolkit' ) . '</strong> ' . esc_html__( 'The invoice goes as a PDF with the order confirmation (processing or completed) and with the invoice e-mail you send from the order; the refund e-mail carries the credit note. PeppolKit does not e-mail your customers itself.', 'peppolkit' ) . '</p>';
+		} else {
+			echo '<p><strong>' . esc_html__( 'Sent by PeppolKit.', 'peppolkit' ) . '</strong> ' . esc_html__( 'PeppolKit e-mails the invoice to your customer. You can also have the invoice PDF attached to WooCommerce\'s own order e-mails instead; PeppolKit then sends no e-mail of its own.', 'peppolkit' ) . '</p>';
+		}
+		if ( ! $german ) {
+			echo '<p>' . esc_html__( 'Invoices to business customers on Peppol still go over Peppol.', 'peppolkit' ) . '</p>';
+		}
+		echo '<p>';
+		self::button( 'peppolkit_dashboard', __( 'Change in the dashboard', 'peppolkit' ), 'button', array( 'target' => 'mail' ) );
+		echo '</p>';
+	}
+
 	public static function page() {
 		echo '<div class="wrap">';
 		self::heading( __( 'PeppolKit settings', 'peppolkit' ) );
@@ -611,6 +646,7 @@ class PeppolKit_Admin {
 		}
 
 		$remote = PeppolKit_Api::request( 'GET', '/settings' );
+		PeppolKit_Mail::remember( $remote );
 		$cache  = self::sync_from_server( $remote );
 		$val    = function ( $k ) use ( $cache ) {
 			return (string) ( $cache[ $k ] ?? '' );
@@ -770,6 +806,8 @@ class PeppolKit_Admin {
 		}
 		submit_button( __( 'Save', 'peppolkit' ) );
 		echo '</form>';
+		self::mail_section( $flag( 'emailCustomers', true ), 'DE' === strtoupper( (string) $val( 'country' ) ) );
+		PeppolKit_Compat::render_section();
 		echo '<h2>' . esc_html__( 'Invoice design', 'peppolkit' ) . '</h2><p>' . esc_html__( 'Choose one of six designs, add your logo and pick your brand colour in the PeppolKit dashboard. They apply to every invoice.', 'peppolkit' ) . '</p>';
 		self::button( 'peppolkit_dashboard', __( 'Customise invoice design', 'peppolkit' ), 'button', array( 'target' => 'sample' ) );
 

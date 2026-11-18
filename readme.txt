@@ -4,7 +4,7 @@ Tags: peppol, e-invoicing, invoice, woocommerce, belgium
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.1
+Stable tag: 0.3.0
 License: GPLv2 or later
 
 Every paid order becomes a VAT-correct EU invoice with a Peppol e-invoice. Free up to 20 invoices a month. Belgian B2B ready. NL, FR, EN.
@@ -18,12 +18,13 @@ Since 1 January 2026 Belgian businesses must send and receive B2B invoices as st
 = What you get =
 
 * PDF plus Peppol BIS Billing 3.0 UBL, validated against EN 16931 and the Peppol rules
-* Optional VAT number field at checkout (classic and block checkout), checked live with the EU VIES service, reverse charge where required
+* Optional VAT number field at checkout (classic and block checkout), checked live with the EU VIES service, reverse charge where required. Already using a VAT number plugin? PeppolKit takes the number from it
 * Credit notes automatically when you refund an order
 * Invoices to business customers sent over the Peppol network when they have a Peppol ID (mandatory for Belgian B2B since 2026)
 * Invoices in Dutch, French, English or German, in six designs, with your logo and brand colour; gapless numbering
 * VAT done right for EU sales: reverse charge for EU businesses, OSS or the €10,000 threshold for EU consumers, export rules outside the EU
 * Invoice download in the order screen, on the thank-you page, in the order e-mails and in the customer's account
+* Your choice who e-mails the invoice: PeppolKit, or WooCommerce's own order e-mails with the invoice PDF attached (credit note with the refund e-mail)
 * Overview screen: setup checklist, usage this month, the latest invoices with Peppol and e-mail status
 * Resend the invoice e-mail or (re)send over Peppol straight from the order
 * One click to the PeppolKit dashboard: all invoices, monthly export for your accountant, sample invoice, logo and brand colour
@@ -40,6 +41,17 @@ PeppolKit is a service: the plugin sends paid orders to PeppolKit, which creates
 * **German shops:** business customers in Germany get the invoice by e-mail as a ZUGFeRD PDF (EN 16931 profile), included in every plan. You fill in your USt-IdNr. or your Steuernummer, and there is a switch for Kleinunternehmer (§ 19 UStG). PeppolKit does not send over Peppol for German shops.
 
 PeppolKit only sends Peppol invoices. It does not receive them; for incoming invoices keep using your bookkeeping package or access point.
+
+= Works with =
+
+Tested together with these plugins (WordPress 7.1, WooCommerce 11.2, classic and block checkout):
+
+* **EU VAT Assistant for WooCommerce** (Aelia) 2.2.0: PeppolKit takes the VAT number from its field and hides its own field in the classic checkout. EU VAT Assistant has no field in the block checkout, so PeppolKit's field stays there.
+* **EU/UK VAT Validation Manager for WooCommerce** (WPFactory) 4.8.2: PeppolKit takes the VAT number from its field in both checkouts and hides its own.
+* **EU/UK VAT Compliance for WooCommerce** (Simba, free) 1.36.14 and **Germanized for WooCommerce** 4.1.8: the free versions ask no VAT number, so PeppolKit's field and reverse charge do that.
+* **Custom Order Status Manager for WooCommerce** (Bright Plugins) 2.1: tick your own "paid" status in the PeppolKit settings; its customer e-mail for that status carries the invoice PDF when you chose WooCommerce's e-mails.
+* **PDF Invoices & Packing Slips for WooCommerce** (WP Overnight) 6.0.0: PeppolKit warns you and shows how to turn off its invoice, so your customer does not get two.
+* **Polylang** 3.9.2.
 
 == Installation ==
 
@@ -69,7 +81,11 @@ No. You connect your shop from WordPress, under PeppolKit in your menu, and that
 
 = When is the invoice created? =
 
-As soon as an order reaches the status processing or completed. The invoice is created in the background, so checkout is never slowed down; it is usually ready within a minute.
+As soon as an order reaches a status that means paid: processing or completed, unless you chose other statuses under PeppolKit > Settings > Other WooCommerce plugins. The invoice is created in the background, so checkout is never slowed down; it is usually ready within a minute. Each order gets one invoice, also when it passes through several of these statuses.
+
+= Can the invoice come with WooCommerce's own order e-mail? =
+
+Yes. Choose it in the PeppolKit dashboard (Settings); the plugin's settings page shows the current choice. WooCommerce's order confirmation (processing or completed) and the invoice e-mail you send from the order then carry the invoice as a PDF attachment, and the refund e-mail carries the credit note. PeppolKit does not e-mail your customer itself. If the invoice cannot be made or fetched within a few seconds, the e-mail still goes out on time, without the attachment but with the download link. Invoices to business customers on Peppol still go over Peppol.
 
 = Is it really free? =
 
@@ -111,9 +127,17 @@ The seller must be established in the Netherlands, Belgium, France or Germany. C
 
 Yes. The VAT number field is added to both the classic and the block checkout, and the plugin works with High-Performance Order Storage.
 
-= Can I use it next to another invoice plugin? =
+= I already have a VAT number plugin. =
 
-Yes, but turn off the invoice e-mails of the other plugin, otherwise your customer gets two invoices. PeppolKit uses its own gapless number series.
+That works. PeppolKit reads the customer's VAT number from EU VAT Assistant (Aelia), EU/UK VAT Validation Manager (WPFactory), the official WooCommerce EU VAT Number extension, Germanized Pro and the Premium version of EU/UK VAT Compliance (Simba). When such a plugin asks for the number, PeppolKit hides its own field so customers do not see two, and leaves removing VAT at checkout to that plugin. PeppolKit still checks the number with VIES for the invoice and Peppol, and notes in the order which plugin the number came from. Want PeppolKit's field anyway? Tick "Show PeppolKit's VAT number field anyway" under PeppolKit > Settings > Other WooCommerce plugins.
+
+= I use custom order statuses. =
+
+Go to PeppolKit > Settings > Other WooCommerce plugins. It lists every order status in your shop, including those from custom order status plugins. Tick the ones that mean "paid" (by default processing and completed). The invoice is made the first time an order reaches one of them, never twice.
+
+= I already use a PDF invoice plugin. =
+
+Then your customer would get two different invoices for one order. PeppolKit is the one that issues the invoice (with its own gapless number series, the PDF and the Peppol e-invoice), so turn off the other plugin's invoices. When PDF Invoices & Packing Slips (WP Overnight, also Pro), YITH WooCommerce PDF Invoice, Germanized Pro or WooCommerce PDF Invoices is active, PeppolKit shows a notice with the steps for that plugin. Packing slips can stay on. PeppolKit does not reuse the other plugin's invoice numbers.
 
 = Where do I give my accountant the invoices? =
 
@@ -140,6 +164,14 @@ Kadeworks EU Invoices is made by Kadeworks, a Dutch software company (KvK 422142
 This plugin sends order data (customer name, address, e-mail, VAT number, order lines and amounts) to the PeppolKit service at https://app.peppolkit.com to create, store and deliver invoices. Privacy policy: https://peppolkit.com/privacy · Terms: https://peppolkit.com/voorwaarden
 
 == Changelog ==
+
+= 0.3.0 =
+* The invoice as a PDF attachment to WooCommerce's own customer e-mails, when you choose that in the PeppolKit dashboard: the order confirmation (processing or completed) and the invoice e-mail carry the invoice once, the refund e-mail the credit note. If the order has no invoice yet, the plugin creates it right away (a few seconds at most) instead of waiting for the background queue. Any problem never stops the e-mail: it then goes without the attachment, with the download link, and the order gets a note.
+* The settings page shows who e-mails the invoice to your customers, with a button to change it in the dashboard.
+* VAT number plugins: PeppolKit takes the customer's VAT number from EU VAT Assistant (Aelia), EU/UK VAT Validation Manager (WPFactory), WooCommerce EU VAT Number, Germanized Pro and EU/UK VAT Compliance Premium (Simba). Where such a plugin has its own field, PeppolKit hides its field (a setting shows it anyway) and leaves the VAT exemption at checkout to that plugin. The order notes where the number came from.
+* Custom order statuses: choose which order statuses mean paid, custom ones included; each order still gets one invoice. A custom status e-mail of Custom Order Status Manager carries the invoice PDF like the processing e-mail.
+* Other PDF invoice plugins (PDF Invoices & Packing Slips, YITH PDF Invoice, Germanized Pro, WooCommerce PDF Invoices): a notice explains how to avoid sending your customer two different invoices.
+* The PDF's file name follows the invoice language. The shop language from WPML or Polylang is sent along with the order.
 
 = 0.2.1 =
 * Shops in Germany and France: the country list in the settings now has the Netherlands, Belgium, France and Germany.

@@ -84,11 +84,12 @@ class PeppolKit_Mapper {
 			);
 		}
 
-		$vat     = (string) $order->get_meta( self::VAT_META );
-		$created = $order->get_date_created();
-		$paid    = $order->get_date_paid();
+		// PeppolKit's own field first, then the order meta of the common VAT number plugins.
+		list( $vat ) = PeppolKit_Compat::vat_number( $order );
+		$created     = $order->get_date_created();
+		$paid        = $order->get_date_paid();
 
-		return array(
+		$out = array(
 			'id'               => (int) $order->get_id(),
 			'name'             => '#' . $order->get_order_number(),
 			'currency'         => $order->get_currency(),
@@ -105,6 +106,12 @@ class PeppolKit_Mapper {
 			'total_price'      => self::money( $order->get_total() ),
 			'total_tax'        => self::money( $order->get_total_tax() ),
 		);
+		// The language the customer shopped in (WPML / Polylang), as Shopify's customer_locale.
+		$lang = PeppolKit_Mail::shop_language( $order );
+		if ( '' !== $lang ) {
+			$out['customer_locale'] = $lang;
+		}
+		return $out;
 	}
 
 	/** @param WC_Order_Refund $refund */
