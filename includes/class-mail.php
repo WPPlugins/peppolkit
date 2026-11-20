@@ -346,7 +346,7 @@ class PeppolKit_Mail {
 
 	/**
 	 * The language the customer shopped in, as WPML or Polylang stored it with the order ("nl", "fr", ...), or ''.
-	 * Sent along as customer_locale; PeppolKit's /orders endpoint does not use it for the invoice yet.
+	 * Sent along as customer_locale; PeppolKit uses it for an "auto" invoice in Belgium, Luxembourg and Switzerland.
 	 *
 	 * @param WC_Order $order Order.
 	 */
@@ -361,8 +361,9 @@ class PeppolKit_Mail {
 
 	/**
 	 * Language of the invoice, so the file name matches what is inside: the invoice language from the settings,
-	 * else PeppolKit's automatic rule (the customer's country, Belgium by postcode), as the app does. The shop
-	 * language from WPML or Polylang does not decide the invoice language, so it does not decide the name either.
+	 * else PeppolKit's automatic rule, as the app does (app/lib/invoice/language.ts): in Belgium, Luxembourg and
+	 * Switzerland the language the customer shopped in (WPML / Polylang) when it is Dutch, French or German;
+	 * otherwise the customer's country, Belgium by postcode.
 	 *
 	 * @param WC_Order $order Order.
 	 */
@@ -374,6 +375,10 @@ class PeppolKit_Mail {
 			return $lang;
 		}
 		$country = strtoupper( (string) $order->get_billing_country() );
+		$shopped = self::shop_language( $order );
+		if ( in_array( $country, array( 'BE', 'LU', 'CH' ), true ) && in_array( $shopped, array( 'nl', 'fr', 'de' ), true ) ) {
+			return $shopped;
+		}
 		if ( 'NL' === $country ) {
 			return 'nl';
 		}

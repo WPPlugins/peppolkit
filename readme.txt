@@ -4,7 +4,7 @@ Tags: peppol, e-invoicing, invoice, woocommerce, belgium
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPLv2 or later
 
 Every paid order becomes a VAT-correct EU invoice with a Peppol e-invoice. Free up to 20 invoices a month. Belgian B2B ready. NL, FR, EN.
@@ -14,6 +14,8 @@ Every paid order becomes a VAT-correct EU invoice with a Peppol e-invoice. Free 
 **PeppolKit turns every paid WooCommerce order into a correct invoice, and sends it over Peppol when your customer is a Belgian business.** Free for up to 20 invoices a month, no credit card. For Belgian shops, every invoice to a business customer goes over Peppol automatically, included in every plan. Consumers get their invoice by e-mail.
 
 Since 1 January 2026 Belgian businesses must send and receive B2B invoices as structured e-invoices over the Peppol network. A PDF is no longer enough for a Belgian business customer. PeppolKit does this for you: you install the plugin, connect your shop and fill in your company details once. From then on every paid order gets its invoice automatically. Your shop can be established in the Netherlands, Belgium, France or Germany.
+
+More about PeppolKit for WooCommerce, with a short video: [peppolkit.com/en/woocommerce](https://peppolkit.com/en/woocommerce/?utm_source=wordpress&utm_medium=marketplace&utm_campaign=listing)
 
 = What you get =
 
@@ -62,6 +64,8 @@ Tested together with these plugins (WordPress 7.1, WooCommerce 11.2, classic and
 
 From then on every paid order gets an invoice automatically. A test order is a real invoice: it gets a number from the running series and counts towards your monthly invoices.
 
+The [installation guide with screenshots](https://peppolkit.com/en/install-woocommerce/?utm_source=wordpress&utm_medium=marketplace&utm_campaign=listing) walks through every step.
+
 == Screenshots ==
 
 1. Overview: setup checklist, usage this month and the latest invoices and credit notes with their Peppol and e-mail status.
@@ -89,7 +93,7 @@ Yes. Choose it in the PeppolKit dashboard (Settings); the plugin's settings page
 
 = Is it really free? =
 
-The free plan covers 20 invoices a month, with VAT rules, credit notes, PDF and UBL file, and needs no credit card. For Belgian shops, Peppol is included for every invoice to a business customer, on the free plan too. Paid plans start at €9 a month; see peppolkit.com/peppol-kosten for the current plans.
+The free plan covers 20 invoices a month, with VAT rules, credit notes, PDF and UBL file, and needs no credit card. For Belgian shops, Peppol is included for every invoice to a business customer, on the free plan too. Paid plans start at €9 a month; see [the current plans](https://peppolkit.com/en/pricing/?utm_source=wordpress&utm_medium=marketplace&utm_campaign=listing).
 
 = Do I need Peppol? =
 
@@ -164,6 +168,9 @@ Kadeworks EU Invoices is made by Kadeworks, a Dutch software company (KvK 422142
 This plugin sends order data (customer name, address, e-mail, VAT number, order lines and amounts) to the PeppolKit service at https://app.peppolkit.com to create, store and deliver invoices. Privacy policy: https://peppolkit.com/privacy · Terms: https://peppolkit.com/voorwaarden
 
 == Changelog ==
+
+= 0.3.1 =
+* The PDF's file name follows the invoice language for customers in Belgium, Luxembourg and Switzerland too: with the automatic invoice language, PeppolKit writes their invoice in the language they shopped in (Dutch, French or German, from WPML or Polylang), and the file name now says the same.
 
 = 0.3.0 =
 * The invoice as a PDF attachment to WooCommerce's own customer e-mails, when you choose that in the PeppolKit dashboard: the order confirmation (processing or completed) and the invoice e-mail carry the invoice once, the refund e-mail the credit note. If the order has no invoice yet, the plugin creates it right away (a few seconds at most) instead of waiting for the background queue. Any problem never stops the e-mail: it then goes without the attachment, with the download link, and the order gets a note.
