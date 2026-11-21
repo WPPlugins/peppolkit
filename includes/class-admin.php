@@ -13,7 +13,10 @@ class PeppolKit_Admin {
 	);
 
 	/** Countries whose small-business scheme PeppolKit knows (invoices without VAT, with the scheme's mention). */
-	const SMALL_BUSINESS_COUNTRIES = array( 'BE', 'NL', 'DE' );
+	const SMALL_BUSINESS_COUNTRIES = array( 'BE', 'NL', 'DE', 'LU' );
+
+	/** Countries whose shops send over Peppol through PeppolKit from the Starter plan (Belgian shops: every plan, through SUPER PDP). */
+	const PEPPOLKIT_COUNTRIES = array( 'NL', 'DE', 'LU' );
 
 	/** Company detail fields: key => label. */
 	public static function fields() {
@@ -39,6 +42,7 @@ class PeppolKit_Admin {
 			'BE' => __( 'Belgium', 'peppolkit' ),
 			'FR' => __( 'France', 'peppolkit' ),
 			'DE' => __( 'Germany', 'peppolkit' ),
+			'LU' => __( 'Luxembourg', 'peppolkit' ),
 		);
 	}
 
@@ -185,11 +189,7 @@ class PeppolKit_Admin {
 			$body[ $k ] = ! empty( $_POST[ $k ] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in guard().
 		}
 		$country = strtoupper( (string) ( $body['country'] ?? '' ) );
-		if ( 'DE' === $country ) {
-			// German shops do not send over Peppol and their form has no such switch: keep what was stored.
-			$cache              = (array) get_option( 'peppolkit_settings_cache', array() );
-			$body['peppolSend'] = isset( $cache['peppolSend'] ) ? (bool) $cache['peppolSend'] : true;
-		} else {
+		if ( 'DE' !== $country ) {
 			// The Steuernummer only exists for a seller in Germany.
 			unset( $body['taxNumber'] );
 		}
@@ -309,8 +309,9 @@ class PeppolKit_Admin {
 	}
 
 	private static function connect_form() {
-		if ( 'DE' === self::seller_country( array() ) ) {
-			echo '<p>' . esc_html__( 'PeppolKit turns every paid order into an EU-compliant invoice. Business customers in Germany get it by e-mail as a ZUGFeRD e-invoice. Connect your shop to start (free up to 20 invoices a month).', 'peppolkit' ) . '</p>';
+		// German and Luxembourg shops have Peppol only from the Starter plan; Dutch shops also on the free plan (Peppyrus).
+		if ( in_array( self::seller_country( array() ), array( 'DE', 'LU' ), true ) ) {
+			echo '<p>' . esc_html__( 'PeppolKit turns every paid order into an EU-compliant invoice. From the Starter plan it also sends it to business customers over Peppol. Connect your shop to start (free up to 20 invoices a month).', 'peppolkit' ) . '</p>';
 		} else {
 			echo '<p>' . esc_html__( 'PeppolKit turns every paid order into an EU-compliant invoice with a Peppol e-invoice. Connect your shop to start (free up to 20 invoices a month).', 'peppolkit' ) . '</p>';
 		}
@@ -352,19 +353,20 @@ class PeppolKit_Admin {
 	 * How this shop sends over Peppol:
 	 * - 'partner': Belgian sellers, through PeppolKit's Peppol partner SUPER PDP (connected or still to connect).
 	 *   Every invoice to a business customer goes over Peppol, included in every plan, no cost per send.
-	 * - 'peppyrus': the merchant's own free Peppyrus account (connected, or the advice for Dutch shops).
-	 * - 'quota': PeppolKit's own access point, only for shops already set up there; a monthly number of sends.
-	 * - 'zugferd': German sellers. PeppolKit does not send over Peppol for them; their business customers in
-	 *   Germany get the invoice by e-mail as a ZUGFeRD PDF, included in every plan.
+	 * - 'peppolkit': Dutch, German and Luxembourg sellers, through PeppolKit from the Starter plan (peppolVia
+	 *   "dokapi" once activated in the dashboard). German business customers also get a ZUGFeRD PDF by e-mail.
+	 * - 'peppyrus': the merchant's own free Peppyrus account: when connected, and for Dutch shops on the free plan
+	 *   (Peppol through PeppolKit needs a paid plan; German and Luxembourg shops never had Peppyrus).
+	 * - 'quota': the old monthly number of Peppol sends, only for shops still set up that way.
 	 *
 	 * @param array $remote Response of GET /settings.
 	 */
 	private static function peppol_mode( $remote ) {
-		if ( 'DE' === self::seller_country( $remote ) ) {
-			return 'zugferd';
-		}
 		$via  = (string) ( $remote['peppolVia'] ?? '' );
 		$plan = (array) ( $remote['plan'] ?? array() );
+		if ( 'dokapi' === $via ) {
+			return 'peppolkit';
+		}
 		if ( 'superpdp' === $via || ! empty( $plan['peppolEveryInvoice'] ) ) {
 			return 'partner';
 		}
@@ -374,7 +376,24 @@ class PeppolKit_Admin {
 		if ( 'recommand' === $via && ! empty( $remote['peppolActive'] ) && (int) ( $plan['peppolIncluded'] ?? 0 ) > 0 ) {
 			return 'quota';
 		}
-		return self::seller_is_belgian( $remote ) ? 'partner' : 'peppyrus';
+		if ( self::seller_is_belgian( $remote ) ) {
+			return 'partner';
+		}
+		if ( self::dutch_free( $remote ) ) {
+			return 'peppyrus';
+		}
+		return in_array( self::seller_country( $remote ), self::PEPPOLKIT_COUNTRIES, true ) ? 'peppolkit' : 'peppyrus';
+	}
+
+	/**
+	 * A Dutch shop on the free plan that has not activated Peppol through PeppolKit: it sends over Peppol through
+	 * its own free Peppyrus account, as the dashboard offers it.
+	 *
+	 * @param array $remote Response of GET /settings.
+	 */
+	private static function dutch_free( $remote ) {
+		$plan = (array) ( $remote['plan'] ?? array() );
+		return 'NL' === self::seller_country( $remote ) && 'Gratis' === ( $plan['name'] ?? '' ) && 'dokapi' !== ( $remote['peppolVia'] ?? '' );
 	}
 
 	/**
@@ -432,7 +451,6 @@ class PeppolKit_Admin {
 		$list     = PeppolKit_Api::request( 'GET', '/invoices' );
 		$invoices = is_wp_error( $list ) ? array() : array_slice( (array) ( $list['invoices'] ?? array() ), 0, 10 );
 		$usage    = (array) ( $remote['usage'] ?? array() );
-		// German sellers do not send over Peppol: no Peppol step, usage line or column for them.
 		$german   = 'DE' === self::seller_country( $remote );
 
 		echo '<p>';
@@ -447,9 +465,7 @@ class PeppolKit_Admin {
 			array( ! empty( $remote['emailCustomers'] ), __( 'Invoices are e-mailed to customers', 'peppolkit' ), 'peppolkit-settings' ),
 			array( ! empty( $invoices ) || ! empty( $usage['invoicesThisMonth'] ), __( 'First invoice created', 'peppolkit' ), '' ),
 		);
-		if ( ! $german ) {
-			$steps[] = array( ! empty( $remote['peppolActive'] ), __( 'Peppol active', 'peppolkit' ), 'peppolkit-settings' );
-		}
+		$steps[] = array( ! empty( $remote['peppolActive'] ), __( 'Peppol active', 'peppolkit' ), 'peppolkit-settings' );
 		foreach ( $steps as $s ) {
 			printf(
 				'<li><span class="dashicons %s" style="color:%s"></span> ',
@@ -473,8 +489,15 @@ class PeppolKit_Admin {
 				self::usage_bar( __( 'Invoices', 'peppolkit' ), $usage['invoicesThisMonth'] ?? 0, array_key_exists( 'invoicesPerMonth', $plan ) ? $plan['invoicesPerMonth'] : null );
 				self::limit_note( $plan, (int) ( $usage['invoicesThisMonth'] ?? 0 ) );
 				$mode = self::peppol_mode( $remote );
-				if ( 'zugferd' === $mode ) {
-					echo '<p>' . esc_html__( 'Business customers in Germany get every invoice by e-mail as a ZUGFeRD e-invoice, included in every plan.', 'peppolkit' ) . '</p>';
+				if ( 'peppolkit' === $mode ) {
+					echo '<p><strong>' . esc_html__( 'Peppol', 'peppolkit' ) . '</strong> ' . esc_html__( 'through PeppolKit from the Starter plan, for invoices to businesses. Consumers get their invoice by e-mail.', 'peppolkit' );
+					if ( ! ( 'dokapi' === ( $remote['peppolVia'] ?? '' ) && ! empty( $remote['peppolActive'] ) ) ) {
+						echo ' <a href="' . esc_url( admin_url( 'admin.php?page=peppolkit-settings' ) ) . '">' . esc_html__( 'Connect Peppol once under Settings.', 'peppolkit' ) . '</a>';
+					}
+					echo '</p>';
+					if ( $german ) {
+						echo '<p>' . esc_html__( 'Business customers in Germany get every invoice by e-mail as a ZUGFeRD e-invoice, included in every plan.', 'peppolkit' ) . '</p>';
+					}
 				} elseif ( 'partner' === $mode ) {
 					echo '<p><strong>' . esc_html__( 'Peppol', 'peppolkit' ) . '</strong> ' . esc_html__( 'included for every invoice to a business, with no cost per send. Consumers get their invoice by e-mail.', 'peppolkit' );
 					if ( ! ( 'superpdp' === ( $remote['peppolVia'] ?? '' ) && ! empty( $remote['peppolActive'] ) ) ) {
@@ -495,7 +518,7 @@ class PeppolKit_Admin {
 		if ( ! $invoices ) {
 			echo '<p>' . esc_html__( 'No invoices yet. They are created as soon as an order is paid.', 'peppolkit' ) . '</p>';
 		} else {
-			echo '<table class="widefat striped" style="max-width:960px"><thead><tr><th>' . esc_html__( 'Number', 'peppolkit' ) . '</th><th>' . esc_html__( 'Order', 'peppolkit' ) . '</th><th>' . esc_html__( 'Date', 'peppolkit' ) . '</th><th>' . esc_html__( 'Total', 'peppolkit' ) . '</th>' . ( $german ? '' : '<th>Peppol</th>' ) . '<th>' . esc_html__( 'E-mail', 'peppolkit' ) . '</th><th>PDF</th></tr></thead><tbody>';
+			echo '<table class="widefat striped" style="max-width:960px"><thead><tr><th>' . esc_html__( 'Number', 'peppolkit' ) . '</th><th>' . esc_html__( 'Order', 'peppolkit' ) . '</th><th>' . esc_html__( 'Date', 'peppolkit' ) . '</th><th>' . esc_html__( 'Total', 'peppolkit' ) . '</th><th>Peppol</th><th>' . esc_html__( 'E-mail', 'peppolkit' ) . '</th><th>PDF</th></tr></thead><tbody>';
 			foreach ( $invoices as $inv ) {
 				$order_id = (int) strtok( (string) ( $inv['orderId'] ?? '' ), '/' );
 				$order    = $order_id ? wc_get_order( $order_id ) : false;
@@ -510,9 +533,7 @@ class PeppolKit_Admin {
 					esc_html( $inv['issueDate'] ?? '' ),
 					wp_kses_post( wc_price( (float) $inv['total'], array( 'currency' => $inv['currency'] ?? '' ) ) )
 				);
-				if ( ! $german ) {
-					echo '<td>' . esc_html( PeppolKit_Orders::peppol_label( $inv['peppolStatus'] ?? null ) ) . '</td>';
-				}
+				echo '<td>' . esc_html( PeppolKit_Orders::peppol_label( $inv['peppolStatus'] ?? null ) ) . '</td>';
 				printf(
 					'<td>%s</td><td><a href="%s" target="_blank" rel="noopener">PDF</a></td></tr>',
 					esc_html( PeppolKit_Orders::email_label( $inv ) ),
@@ -572,9 +593,14 @@ class PeppolKit_Admin {
 	/**
 	 * Plans table with prices from GET /billing.
 	 *
-	 * @param string $mode Peppol mode of this shop, see peppol_mode().
+	 * @param string $mode    Peppol mode of this shop, see peppol_mode().
+	 * @param string $country Seller country.
+	 * @param string $via     Peppol route from GET /settings (peppolVia).
 	 */
-	private static function plans_section( $mode ) {
+	private static function plans_section( $mode, $country = '', $via = '' ) {
+		// Dutch, German and Luxembourg shops: Peppol through PeppolKit on the paid plans; on the free plan Dutch shops
+		// use their own Peppyrus account, German ones the ZUGFeRD PDF and Luxembourg ones PDF and UBL by e-mail.
+		$own = 'dokapi' === $via || in_array( $country, self::PEPPOLKIT_COUNTRIES, true );
 		$b = PeppolKit_Api::request( 'GET', '/billing' );
 		if ( is_wp_error( $b ) || empty( $b['available'] ) ) {
 			return;
@@ -582,12 +608,20 @@ class PeppolKit_Admin {
 		echo '<h2>' . esc_html__( 'Plan', 'peppolkit' ) . '</h2><p>' . esc_html( sprintf( /* translators: %s: plan */ __( 'Current plan: %s', 'peppolkit' ), self::plan_label( $b['current'] ) ) ) . '</p><table class="widefat striped" style="max-width:720px"><tbody>';
 		foreach ( $b['plans'] as $p ) {
 			echo '<tr><td><strong>' . esc_html( self::plan_label( $p['name'] ) ) . '</strong></td><td>' . esc_html( null === $p['invoicesPerMonth'] ? __( 'Unlimited invoices', 'peppolkit' ) : sprintf( /* translators: %d: invoices */ __( '%d invoices / month', 'peppolkit' ), $p['invoicesPerMonth'] ) ) . '</td>';
-			if ( 'zugferd' === $mode ) {
-				$peppol = __( 'E-invoice (ZUGFeRD) for every invoice to a business', 'peppolkit' );
+			if ( $own ) {
+				if ( 'Gratis' !== $p['name'] ) {
+					$peppol = __( 'Peppol through PeppolKit', 'peppolkit' );
+				} elseif ( 'DE' === $country ) {
+					$peppol = __( 'E-invoice (ZUGFeRD) for every invoice to a business', 'peppolkit' );
+				} elseif ( 'LU' === $country ) {
+					$peppol = __( 'PDF and UBL by e-mail', 'peppolkit' );
+				} else {
+					$peppol = __( 'Peppol via your own Peppyrus account', 'peppolkit' );
+				}
 			} elseif ( ! empty( $p['peppolEveryInvoice'] ) || 'partner' === $mode ) {
 				$peppol = __( 'Peppol included for every invoice to a business', 'peppolkit' );
 			} elseif ( 'quota' === $mode && (int) ( $p['peppolIncluded'] ?? 0 ) > 0 ) {
-				/* translators: %d: Peppol sends a month through PeppolKit's access point */
+				/* translators: %d: Peppol sends a month through PeppolKit */
 				$peppol = sprintf( __( '%d Peppol sends', 'peppolkit' ), (int) $p['peppolIncluded'] );
 			} else {
 				$peppol = __( 'Peppol via your own Peppyrus account', 'peppolkit' );
@@ -611,9 +645,8 @@ class PeppolKit_Admin {
 	 * Changed in the PeppolKit dashboard; shown once PeppolKit reports the choice.
 	 *
 	 * @param bool $email_customers The "E-mail the invoice to the customer" switch.
-	 * @param bool $german          Seller in Germany (no Peppol).
 	 */
-	private static function mail_section( $email_customers, $german ) {
+	private static function mail_section( $email_customers ) {
 		$state = PeppolKit_Mail::state();
 		if ( ! $state['known'] ) {
 			return;
@@ -626,9 +659,7 @@ class PeppolKit_Admin {
 		} else {
 			echo '<p><strong>' . esc_html__( 'Sent by PeppolKit.', 'peppolkit' ) . '</strong> ' . esc_html__( 'PeppolKit e-mails the invoice to your customer. You can also have the invoice PDF attached to WooCommerce\'s own order e-mails instead; PeppolKit then sends no e-mail of its own.', 'peppolkit' ) . '</p>';
 		}
-		if ( ! $german ) {
-			echo '<p>' . esc_html__( 'Invoices to business customers on Peppol still go over Peppol.', 'peppolkit' ) . '</p>';
-		}
+		echo '<p>' . esc_html__( 'Invoices to business customers on Peppol still go over Peppol.', 'peppolkit' ) . '</p>';
 		echo '<p>';
 		self::button( 'peppolkit_dashboard', __( 'Change in the dashboard', 'peppolkit' ), 'button', array( 'target' => 'mail' ) );
 		echo '</p>';
@@ -657,13 +688,13 @@ class PeppolKit_Admin {
 
 		$mode = self::peppol_mode( is_wp_error( $remote ) ? array() : $remote );
 		if ( ! is_wp_error( $remote ) && ! empty( $remote['plan'] ) ) {
-			if ( 'zugferd' === $mode ) {
+			if ( 'peppolkit' === $mode ) {
 				printf(
 					'<p>%s</p>',
 					esc_html(
 						sprintf(
 							/* translators: %s: plan name */
-							__( 'Plan: %s · E-invoice (ZUGFeRD) for every invoice to a business.', 'peppolkit' ),
+							'Gratis' === $remote['plan']['name'] ? __( 'Plan: %s · Peppol through PeppolKit from the Starter plan.', 'peppolkit' ) : __( 'Plan: %s · Invoices to businesses go over Peppol through PeppolKit.', 'peppolkit' ),
 							self::plan_label( $remote['plan']['name'] )
 						)
 					)
@@ -705,7 +736,7 @@ class PeppolKit_Admin {
 			}
 		}
 
-		self::plans_section( $mode );
+		self::plans_section( $mode, self::seller_country( is_wp_error( $remote ) ? array() : $remote ), is_wp_error( $remote ) ? '' : (string) ( $remote['peppolVia'] ?? '' ) );
 		echo '<h2>' . esc_html__( 'Company details', 'peppolkit' ) . '</h2>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		wp_nonce_field( 'peppolkit_settings' );
@@ -739,8 +770,9 @@ class PeppolKit_Admin {
 			}
 			// phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped -- $only() returns escaped attributes.
 			if ( 'vatNumber' === $k ) {
-				printf( '<tr><th><label for="pk-vatNumber"><span%s>%s</span><span%s>%s</span></label></th><td><input id="pk-vatNumber" name="vatNumber" class="regular-text" value="%s">', $only( 'NL BE FR' ), esc_html( $label ), $only( 'DE' ), esc_html__( 'VAT number (USt-IdNr.)', 'peppolkit' ), esc_attr( $val( $k ) ) );
+				printf( '<tr><th><label for="pk-vatNumber"><span%s>%s</span><span%s>%s</span></label></th><td><input id="pk-vatNumber" name="vatNumber" class="regular-text" value="%s">', $only( 'NL BE FR LU' ), esc_html( $label ), $only( 'DE' ), esc_html__( 'VAT number (USt-IdNr.)', 'peppolkit' ), esc_attr( $val( $k ) ) );
 				$hint( 'DE', __( 'For example DE123456789. Fill in this or your Steuernummer, or both.', 'peppolkit' ) );
+				$hint( 'LU', __( 'For example LU12345678.', 'peppolkit' ) );
 				echo '</td></tr>';
 				continue;
 			}
@@ -752,9 +784,11 @@ class PeppolKit_Admin {
 				continue;
 			}
 			if ( 'registrationNumber' === $k ) {
-				printf( '<tr><th><label for="pk-registrationNumber"><span%s>%s</span><span%s>SIREN</span><span%s>%s</span></label></th><td><input id="pk-registrationNumber" name="registrationNumber" class="regular-text" value="%s">', $only( 'NL BE' ), esc_html( $label ), $only( 'FR' ), $only( 'DE' ), esc_html__( 'Commercial register number (optional)', 'peppolkit' ), esc_attr( $val( $k ) ) );
+				printf( '<tr><th><label for="pk-registrationNumber"><span%s>%s</span><span%s>SIREN</span><span%s>%s</span><span%s>%s</span></label></th><td><input id="pk-registrationNumber" name="registrationNumber" class="regular-text" value="%s">', $only( 'NL BE' ), esc_html( $label ), $only( 'FR' ), $only( 'DE' ), esc_html__( 'Commercial register number (optional)', 'peppolkit' ), $only( 'LU' ), esc_html__( 'RCS number (R.C.S. Luxembourg)', 'peppolkit' ), esc_attr( $val( $k ) ) );
 				$hint( 'FR', __( '9 digits. Leave empty and we take it from your French VAT number.', 'peppolkit' ) );
 				$hint( 'DE', __( 'For example HRB 12345, only if your company is in the Handelsregister', 'peppolkit' ) );
+				// Luxembourg: the RCS number ("B123456"), or the 11-digit matricule for a seller without one; PeppolKit checks it.
+				$hint( 'LU', __( 'For example B123456, or your 11-digit matricule if you have no RCS number. Required for a company (SA, SARL, SARL-S, SCA): it then appears on every invoice.', 'peppolkit' ) );
 				echo '</td></tr>';
 				continue;
 			}
@@ -770,10 +804,10 @@ class PeppolKit_Admin {
 			echo '</td></tr>';
 		};
 		$check( 'emailCustomers', __( 'E-mail the invoice to the customer', 'peppolkit' ), $flag( 'emailCustomers', true ), '', array( 'DE' => __( 'Business customers in Germany get the invoice as a ZUGFeRD PDF, with the e-invoice data inside.', 'peppolkit' ) ) );
-		$check( 'peppolSend', __( 'Send invoices to business customers over Peppol', 'peppolkit' ), $flag( 'peppolSend', true ), 'NL BE FR' );
+		$check( 'peppolSend', __( 'Send invoices to business customers over Peppol', 'peppolkit' ), $flag( 'peppolSend', true ) );
 		$check( 'ossRegistered', __( 'Registered for the EU One-Stop Shop (OSS)', 'peppolkit' ), $flag( 'ossRegistered', false ) );
 		$check( 'belowMicroThreshold', __( 'Below €10,000 EU distance-sales threshold', 'peppolkit' ), $flag( 'belowMicroThreshold', false ) );
-		// The small-business schemes: Belgium's exemption scheme, the Dutch KOR and Germany's § 19 UStG.
+		// The small-business schemes: Belgium's exemption scheme, the Dutch KOR, Germany's § 19 UStG and Luxembourg's franchise (art. 57bis LTVA).
 		// Only when PeppolKit reports the switch, so the form never shows one that would not be stored.
 		$small = ! is_wp_error( $remote ) && array_key_exists( 'smallBusiness', (array) $remote );
 		if ( $small ) {
@@ -786,6 +820,7 @@ class PeppolKit_Admin {
 					'BE' => __( 'For shops under the Belgian exemption scheme for small businesses. Every invoice then goes out without VAT, with the required mention "Bijzondere vrijstellingsregeling van belasting".', 'peppolkit' ),
 					'NL' => __( 'For shops in the Dutch small-business scheme (KOR). Every invoice then goes out without VAT, with the mention that this scheme applies.', 'peppolkit' ),
 					'DE' => __( 'For small businesses under § 19 UStG (Kleinunternehmerregelung). Every invoice then goes out without VAT, with the required mention "Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG".', 'peppolkit' ),
+					'LU' => __( 'For shops under the Luxembourg exemption scheme for small businesses (franchise, up to € 50,000 turnover in Luxembourg). Every invoice then goes out without VAT, with the required mention "TVA non applicable – Article 57bis de la loi modifiée du 12 février 1979".', 'peppolkit' ),
 				)
 			);
 		}
@@ -806,7 +841,7 @@ class PeppolKit_Admin {
 		}
 		submit_button( __( 'Save', 'peppolkit' ) );
 		echo '</form>';
-		self::mail_section( $flag( 'emailCustomers', true ), 'DE' === strtoupper( (string) $val( 'country' ) ) );
+		self::mail_section( $flag( 'emailCustomers', true ) );
 		PeppolKit_Compat::render_section();
 		echo '<h2>' . esc_html__( 'Invoice design', 'peppolkit' ) . '</h2><p>' . esc_html__( 'Choose one of six designs, add your logo and pick your brand colour in the PeppolKit dashboard. They apply to every invoice.', 'peppolkit' ) . '</p>';
 		self::button( 'peppolkit_dashboard', __( 'Customise invoice design', 'peppolkit' ), 'button', array( 'target' => 'sample' ) );
@@ -816,11 +851,8 @@ class PeppolKit_Admin {
 		$active  = $ok && ! empty( $remote['peppolActive'] );
 		$country = self::seller_country( $ok ? $remote : array() );
 		$belgian = 'superpdp' === $via || 'BE' === $country;
-		if ( 'DE' === $country ) {
-			// No Peppol for German sellers: their business customers get a ZUGFeRD PDF by e-mail, which German law allows.
-			echo '<h2>' . esc_html__( 'E-invoices for German business customers', 'peppolkit' ) . '</h2>';
-			echo '<p>' . esc_html__( 'Business customers in Germany get the invoice by e-mail as a ZUGFeRD PDF (EN 16931 profile): an ordinary PDF with the e-invoice data inside, which their software reads. Since 1 January 2025 every business in Germany must be able to receive such invoices. PeppolKit does not send over Peppol for German shops.', 'peppolkit' ) . '</p>';
-		} elseif ( 'FR' === $country && ! $active ) {
+		$own     = 'dokapi' === $via || ( in_array( $country, self::PEPPOLKIT_COUNTRIES, true ) && ! $belgian );
+		if ( 'FR' === $country && ! $active ) {
 			echo '<h2>' . esc_html__( 'French e-invoicing', 'peppolkit' ) . '</h2>';
 			echo '<p>' . esc_html__( 'From 1 September 2027 you send business invoices through a Plateforme Agréée and report your consumer sales every day (e-reporting). Set this up in the PeppolKit dashboard, under Settings > France.', 'peppolkit' ) . '</p><p>';
 			self::button( 'peppolkit_dashboard', __( 'Open dashboard', 'peppolkit' ), 'button button-primary', array( 'target' => 'france' ) );
@@ -839,11 +871,24 @@ class PeppolKit_Admin {
 					echo '</p>';
 				}
 			} elseif ( 'recommand' === $via && $active ) {
-				echo '<p><strong>' . esc_html__( 'Connected: sending over Peppol through PeppolKit\'s access point.', 'peppolkit' ) . '</strong></p>';
+				echo '<p><strong>' . esc_html__( 'Connected: sending over Peppol through PeppolKit.', 'peppolkit' ) . '</strong></p>';
+			} elseif ( $own && 'dokapi' === $via && $active ) {
+				echo '<p><strong>' . esc_html__( 'Connected: invoices to business customers go over Peppol through PeppolKit.', 'peppolkit' ) . '</strong></p>';
 			} else {
-				echo '<p>' . esc_html__( 'Dutch shops have no Peppol obligation. To reach Belgian business customers, send over Peppol through your own free Peppyrus account: create the account at Peppyrus, then paste its API key in the PeppolKit dashboard. Invoices to consumers never go over Peppol.', 'peppolkit' ) . '</p><p>';
-				self::button( 'peppolkit_dashboard', __( 'Connect Peppyrus in the dashboard', 'peppolkit' ), 'button button-primary', array( 'target' => 'peppol' ) );
-				echo ' <a class="button" href="' . esc_url( 'https://peppolkit.com/peppyrus-account-maken/' ) . '" target="_blank" rel="noopener">' . esc_html__( 'Step-by-step guide', 'peppolkit' ) . '</a></p>';
+				// Dutch, German and Luxembourg shops: Peppol through PeppolKit from the Starter plan, activated in the dashboard.
+				echo '<p>' . esc_html__( 'Shops in the Netherlands, Germany and Luxembourg send invoices to business customers over Peppol through PeppolKit, from the Starter plan. Activate Peppol once in the PeppolKit dashboard. Consumers get their invoice by e-mail.', 'peppolkit' ) . '</p><p>';
+				self::button( 'peppolkit_dashboard', __( 'Activate Peppol in the dashboard', 'peppolkit' ), 'button button-primary', array( 'target' => 'peppol' ) );
+				echo '</p>';
+				if ( self::dutch_free( $ok ? $remote : array() ) ) {
+					// On the free plan a Dutch shop keeps the free route: its own Peppyrus account.
+					echo '<p>' . esc_html__( 'On the free plan, Dutch shops send over Peppol through their own free Peppyrus account: create the account at Peppyrus, then paste its API key in the PeppolKit dashboard.', 'peppolkit' ) . '</p><p>';
+					self::button( 'peppolkit_dashboard', __( 'Connect Peppyrus in the dashboard', 'peppolkit' ), 'button', array( 'target' => 'peppol' ) );
+					echo ' <a class="button" href="' . esc_url( 'https://peppolkit.com/peppyrus-account-maken/' ) . '" target="_blank" rel="noopener">' . esc_html__( 'Step-by-step guide', 'peppolkit' ) . '</a></p>';
+				}
+			}
+			if ( 'DE' === $country ) {
+				// German business customers also get a ZUGFeRD PDF by e-mail, which German law allows.
+				echo '<p>' . esc_html__( 'Business customers in Germany get the invoice by e-mail as a ZUGFeRD PDF (EN 16931 profile): an ordinary PDF with the e-invoice data inside, which their software reads. Since 1 January 2025 every business in Germany must be able to receive such invoices.', 'peppolkit' ) . '</p>';
 			}
 		}
 

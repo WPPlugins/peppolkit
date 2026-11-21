@@ -4,18 +4,20 @@ Tags: peppol, e-invoicing, invoice, woocommerce, belgium
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.1
+Stable tag: 0.3.2
 License: GPLv2 or later
 
-Every paid order becomes a VAT-correct EU invoice with a Peppol e-invoice. Free up to 20 invoices a month. Belgian B2B ready. NL, FR, EN.
+Every paid WooCommerce order gets a correct invoice, sent over Peppol to business customers. Free up to 20 invoices a month.
 
 == Description ==
 
 **PeppolKit turns every paid WooCommerce order into a correct invoice, and sends it over Peppol when your customer is a Belgian business.** Free for up to 20 invoices a month, no credit card. For Belgian shops, every invoice to a business customer goes over Peppol automatically, included in every plan. Consumers get their invoice by e-mail.
 
-Since 1 January 2026 Belgian businesses must send and receive B2B invoices as structured e-invoices over the Peppol network. A PDF is no longer enough for a Belgian business customer. PeppolKit does this for you: you install the plugin, connect your shop and fill in your company details once. From then on every paid order gets its invoice automatically. Your shop can be established in the Netherlands, Belgium, France or Germany.
+https://www.youtube.com/watch?v=Xj_2CZhYyXI
 
-More about PeppolKit for WooCommerce, with a short video: [peppolkit.com/en/woocommerce](https://peppolkit.com/en/woocommerce/?utm_source=wordpress&utm_medium=marketplace&utm_campaign=listing)
+Since 1 January 2026 Belgian businesses must send and receive B2B invoices as structured e-invoices over the Peppol network. A PDF is no longer enough for a Belgian business customer. PeppolKit does this for you: you install the plugin, connect your shop and fill in your company details once. From then on every paid order gets its invoice automatically. Your shop can be established in the Netherlands, Belgium, France, Germany or Luxembourg.
+
+More about PeppolKit for WooCommerce: [peppolkit.com/en/woocommerce](https://peppolkit.com/en/woocommerce/?utm_source=wordpress&utm_medium=marketplace&utm_campaign=listing)
 
 = What you get =
 
@@ -37,12 +39,13 @@ More about PeppolKit for WooCommerce, with a short video: [peppolkit.com/en/wooc
 
 PeppolKit is a service: the plugin sends paid orders to PeppolKit, which creates, checks, stores and delivers the invoices. Connecting your shop creates a free PeppolKit account from within WordPress, no separate sign-up.
 
-* **Plans:** Free (20 invoices a month), Starter €9 (100), Growth €19 (500) and Pro €49 (unlimited), each with VAT rules, credit notes, PDF and UBL file. Paid plans are billed by PeppolKit, not through WordPress.
+* **Plans:** Free (20 invoices a month), Starter €9 (100), Growth €19 (500) and Pro €49 (2,000), each with VAT rules, credit notes, PDF and UBL file. Paid plans are billed by PeppolKit, not through WordPress.
 * **Peppol for Belgian shops:** every invoice to a business customer goes over Peppol automatically, included in every plan. Consumers get their invoice by e-mail. No cost per send and no separate Peppol subscription. We send through our recognised Peppol partner SUPER PDP; when you connect, you confirm your company's identity once (about 5 minutes: company number, a consent tick and a photo of your passport or ID card).
-* **Dutch shops** have no Peppol obligation. To reach Belgian business customers, connect your own free Peppyrus account (a Belgian Peppol access point, up to 100 sends a month). Peppyrus decides its own terms, so check them before you rely on them.
-* **German shops:** business customers in Germany get the invoice by e-mail as a ZUGFeRD PDF (EN 16931 profile), included in every plan. You fill in your USt-IdNr. or your Steuernummer, and there is a switch for Kleinunternehmer (§ 19 UStG). PeppolKit does not send over Peppol for German shops.
+* **Peppol for shops in the Netherlands, Germany and Luxembourg:** from the Starter plan, PeppolKit sends invoices to business customers over Peppol. You activate it once in the PeppolKit dashboard. On the free plan, Dutch shops send over Peppol through their own free Peppyrus account; German and Luxembourg shops e-mail the invoice (ZUGFeRD PDF in Germany, PDF and UBL in Luxembourg).
+* **German shops:** business customers in Germany also get the invoice by e-mail as a ZUGFeRD PDF (EN 16931 profile), included in every plan. You fill in your USt-IdNr. or your Steuernummer, and there is a switch for Kleinunternehmer (§ 19 UStG).
+* **Luxembourg shops:** you fill in your RCS number (for example B123456) or your matricule, invoices are in French by default, and there is a switch for the small-business franchise (art. 57bis LTVA).
 
-PeppolKit only sends Peppol invoices. It does not receive them; for incoming invoices keep using your bookkeeping package or access point.
+PeppolKit can also receive your suppliers' Peppol invoices: Belgian shops in every plan, shops in the Netherlands, Germany and Luxembourg from the Starter plan (optional, €0.20 per received document).
 
 = Works with =
 
@@ -68,14 +71,15 @@ The [installation guide with screenshots](https://peppolkit.com/en/install-wooco
 
 == Screenshots ==
 
-1. Overview: setup checklist, usage this month and the latest invoices and credit notes with their Peppol and e-mail status.
-2. The PeppolKit box in the order screen: invoice, credit note, e-mail and Peppol status, with links to the PDF and the UBL file.
-3. The optional VAT number field at checkout (block checkout shown). Valid EU VAT numbers are checked live with VIES.
-4. Invoices in your own style: six designs, your logo and brand colour, in Dutch, French, English or German (three of the designs shown).
-5. Customers download their invoice on the thank-you page, in their order e-mails and in their account.
-6. Settings: company details, VAT setup and sending options.
-7. Peppol for Belgian shops: every invoice to a business customer goes over Peppol through our Peppol partner SUPER PDP, included in every plan. Connect once from the PeppolKit dashboard.
-8. Connected: invoices to business customers go over Peppol, with no cost per send.
+1. Every paid order gets a correct invoice: PDF and Peppol UBL, e-mailed to your customer and delivered over Peppol to business customers.
+2. From order to delivered over Peppol: the order is paid, the VAT number is checked in VIES, the invoice is checked against EN 16931 and delivered.
+3. Invoice and credit note on every order, right in the WooCommerce order screen.
+4. Peppol included for Belgian shops, with no fee per send.
+5. Six invoice designs with your logo and brand colour, in your customer's language.
+6. Ready for your bookkeeping: a monthly ZIP with every invoice and credit note, Moneybird and e-Boekhouden.nl, OSS figures.
+7. The PeppolKit box in the order screen: invoice, credit note, e-mail and Peppol status, with links to the PDF and the UBL file.
+8. The optional VAT number field at checkout (block checkout shown). Valid EU VAT numbers are checked live with VIES.
+9. Overview: setup checklist, usage this month and the latest invoices and credit notes with their Peppol and e-mail status.
 
 == Frequently Asked Questions ==
 
@@ -97,7 +101,7 @@ The free plan covers 20 invoices a month, with VAT rules, credit notes, PDF and 
 
 = Do I need Peppol? =
 
-Belgian businesses must send and receive B2B invoices over Peppol since 1 January 2026. If you sell to Belgian business customers from a shop in the Netherlands or Belgium, you need a Peppol connection. Belgian shops connect Peppol once in the PeppolKit dashboard; it is included in every plan. Dutch shops connect their own free Peppyrus account in the PeppolKit dashboard. Invoices to consumers never go over Peppol; consumers get their invoice by e-mail.
+Belgian businesses must send and receive B2B invoices over Peppol since 1 January 2026. If you sell to Belgian business customers from a shop in the Netherlands or Belgium, you need a Peppol connection. Belgian shops connect Peppol once in the PeppolKit dashboard; it is included in every plan. Shops in the Netherlands, Germany and Luxembourg send over Peppol through PeppolKit from the Starter plan, activated once in the PeppolKit dashboard; on the free plan Dutch shops connect their own free Peppyrus account. Invoices to consumers never go over Peppol; consumers get their invoice by e-mail.
 
 = Who sends the Peppol invoices? =
 
@@ -109,7 +113,7 @@ PeppolKit looks the customer up in the Peppol network. If there is no Peppol add
 
 = Can PeppolKit receive invoices from my suppliers? =
 
-No. PeppolKit only sends. Keep receiving incoming Peppol invoices where you already do, for example in your bookkeeping package or with your access point.
+Yes. Belgian shops receive Peppol invoices in every plan. Shops in the Netherlands, Germany and Luxembourg can switch receiving on from the Starter plan, for €0.20 per received document. Received invoices show up in the PeppolKit dashboard.
 
 = How does the VAT number field work? =
 
@@ -125,7 +129,7 @@ Go to PeppolKit > Overview and click "Create invoices for paid orders of the las
 
 = Does it work for shops outside the Netherlands and Belgium? =
 
-The seller must be established in the Netherlands, Belgium, France or Germany. Customers can be anywhere: PeppolKit applies reverse charge for EU businesses, OSS or the €10,000 threshold for EU consumers, and export rules outside the EU.
+The seller must be established in the Netherlands, Belgium, France, Germany or Luxembourg. Customers can be anywhere: PeppolKit applies reverse charge for EU businesses, OSS or the €10,000 threshold for EU consumers, and export rules outside the EU.
 
 = Does it work with the block checkout and HPOS? =
 
@@ -168,6 +172,11 @@ Kadeworks EU Invoices is made by Kadeworks, a Dutch software company (KvK 422142
 This plugin sends order data (customer name, address, e-mail, VAT number, order lines and amounts) to the PeppolKit service at https://app.peppolkit.com to create, store and deliver invoices. Privacy policy: https://peppolkit.com/privacy · Terms: https://peppolkit.com/voorwaarden
 
 == Changelog ==
+
+= 0.3.2 =
+* Shops in Luxembourg: Luxembourg is in the country list, with the RCS number (B123456) or the 11-digit matricule as registration number, the VAT number hint LU12345678 and the small-business switch for the Luxembourg franchise (art. 57bis LTVA). PeppolKit writes their invoices in French by default.
+* Peppol for shops in the Netherlands, Germany and Luxembourg: from the Starter plan, PeppolKit sends their invoices to business customers over Peppol. The settings and the overview say so, with a button to activate it in the dashboard; German shops now see the Peppol switch, step and column too. Dutch shops on the free plan keep sending through their own free Peppyrus account. Business customers in Germany still get the ZUGFeRD PDF by e-mail.
+* The FAQ now says that PeppolKit also receives suppliers' Peppol invoices.
 
 = 0.3.1 =
 * The PDF's file name follows the invoice language for customers in Belgium, Luxembourg and Switzerland too: with the automatic invoice language, PeppolKit writes their invoice in the language they shopped in (Dutch, French or German, from WPML or Polylang), and the file name now says the same.
