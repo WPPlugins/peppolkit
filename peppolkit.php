@@ -3,7 +3,7 @@
  * Plugin Name:       Kadeworks EU Invoices with Peppol for WooCommerce
  * Plugin URI:        https://peppolkit.com/woocommerce/
  * Description:       Turns every paid order into an EU-compliant invoice (PDF + Peppol UBL), with VIES-checked reverse charge, credit notes on refunds and sending over the Peppol network.
- * Version:           0.3.2
+ * Version:           0.4.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'PEPPOLKIT_VERSION', '0.3.2' );
+define( 'PEPPOLKIT_VERSION', '0.4.0' );
 define( 'PEPPOLKIT_FILE', __FILE__ );
 if ( ! defined( 'PEPPOLKIT_API_URL' ) ) {
 	define( 'PEPPOLKIT_API_URL', 'https://app.peppolkit.com/api/v1' );
