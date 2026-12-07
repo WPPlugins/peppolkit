@@ -7,6 +7,8 @@ class PeppolKit_Orders {
 	const META_CREDIT  = '_peppolkit_credit_notes';
 	const META_PENDING = '_peppolkit_pending';
 	const META_REFUND  = '_peppolkit_credit_note';
+	/** Set by the "last 60 days" action: PeppolKit invoices such an order also when it is older than the connection. */
+	const META_BACKFILL = '_peppolkit_backfill';
 
 	/** True after the thank-you page printed the invoice block, so the order details don't repeat it. */
 	private static $shown = false;
@@ -197,7 +199,12 @@ class PeppolKit_Orders {
 		if ( ! $order || $order->get_meta( self::META_INVOICE ) ) {
 			return;
 		}
-		$res = PeppolKit_Api::request( 'POST', '/orders', PeppolKit_Mapper::order( $order ) );
+		$payload = PeppolKit_Mapper::order( $order );
+		// Orders from before the shop connected get no invoice from PeppolKit, unless the merchant asked for them.
+		if ( $order->get_meta( self::META_BACKFILL ) ) {
+			$payload['backfill'] = true;
+		}
+		$res = PeppolKit_Api::request( 'POST', '/orders', $payload );
 		if ( is_wp_error( $res ) ) {
 			/* translators: %s: error message */
 			$order->add_order_note( sprintf( __( 'PeppolKit: invoice not created – %s', 'peppolkit' ), $res->get_error_message() ) );
@@ -236,6 +243,7 @@ class PeppolKit_Orders {
 			return false;
 		}
 		$order->delete_meta_data( self::META_PENDING );
+		$order->delete_meta_data( self::META_BACKFILL );
 		$order->update_meta_data( self::META_INVOICE, $res['invoice'] );
 		// The links in the response are freshly signed: the e-mail being built needs no extra API call for them.
 		set_transient( 'peppolkit_docs_' . $order->get_id(), array_merge( array( $res['invoice'] ), array_filter( (array) $order->get_meta( self::META_CREDIT ), 'is_array' ) ), DAY_IN_SECONDS );
@@ -410,6 +418,11 @@ class PeppolKit_Orders {
 		);
 		$n   = 0;
 		foreach ( $ids as $id ) {
+			$order = wc_get_order( $id );
+			if ( $order ) {
+				$order->update_meta_data( self::META_BACKFILL, 1 );
+				$order->save();
+			}
 			if ( ! as_has_scheduled_action( 'peppolkit_send_order', array( (int) $id ), 'peppolkit' ) ) {
 				as_enqueue_async_action( 'peppolkit_send_order', array( (int) $id ), 'peppolkit' );
 				++$n;

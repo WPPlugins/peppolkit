@@ -4,7 +4,7 @@ Tags: peppol, e-invoicing, invoice, woocommerce, belgium
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.4.0
+Stable tag: 0.4.1
 License: GPLv2 or later
 
 Every paid WooCommerce order gets a correct invoice, sent over Peppol to business customers. Free up to 20 invoices a month.
@@ -173,6 +173,9 @@ Kadeworks EU Invoices is made by Kadeworks, a Dutch software company (KvK 422142
 This plugin sends order data (customer name, address, e-mail, VAT number, order lines and amounts) to the PeppolKit service at https://app.peppolkit.com to create, store and deliver invoices. Privacy policy: https://peppolkit.com/privacy · Terms: https://peppolkit.com/voorwaarden
 
 == Changelog ==
+
+= 0.4.1 =
+* "Create invoices for paid orders of the last 60 days" works again for orders placed before you connected PeppolKit. Since 7 December 2026 PeppolKit no longer invoices such older orders on its own (for example when you mark an old order completed); this action now tells PeppolKit that you asked for them.
 
 = 0.4.0 =
 * Shops in the United Kingdom, Ireland, Austria and Norway: the four countries are in the country list, with their VAT number hints and registration numbers (Companies House number, CRO number, Firmenbuchnummer with the Firmenbuch court, organisasjonsnummer). Austrian shops get the small-business switch for the Kleinunternehmerregelung (§ 6 Abs. 1 Z 27 UStG). The EU €10,000 threshold switch is hidden for the United Kingdom and Norway, which are outside the EU.
